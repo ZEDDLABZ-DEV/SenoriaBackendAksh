@@ -201,7 +201,7 @@ Public URL, no access token:
 
 `POST /api/v1/webhooks/ringcentral/calls`
 
-In RingCentral, create a webhook subscription whose event filter is `/restapi/v1.0/account/~/extension/~/call-log` (or the same path with the account and extension ids). Deliver notifications to the URL above. This is the call-log record (the CDR), not a telephony-session progress event. A session event without a call-log `direction` and `startTime` is acknowledged and not stored.
+In RingCentral, create a webhook subscription whose event filter is `/restapi/v1.0/account/~/extension/~/telephony/sessions`. Deliver notifications to the URL above. RingCentral does not offer a call-log event filter. An in-progress session event is acknowledged and not stored. A finished party (`Disconnected`, `Gone`, or `Voicemail`) loads the detailed call log for that `telephonySessionId` and stores that record. When the call log is not indexed yet, the session party is stored, and a later delivery can fill a missing duration and recording URL. A direct call-log body is still accepted.
 
 #### Handshake
 
@@ -633,7 +633,7 @@ Required:
 
 `RINGCENTRAL_WEBHOOK_VERIFICATION_TOKEN` does not affect `configured`. Set it to the subscription verification token. Production rejects the call-log webhook when it is empty.
 
-Create the call-log subscription to `POST /api/v1/webhooks/ringcentral/calls`. The `Validation-Token` handshake answers while the flag is still false, after the verification check.
+Create the telephony session subscription to `POST /api/v1/webhooks/ringcentral/calls`. The event filter is `/restapi/v1.0/account/~/extension/~/telephony/sessions`. The `Validation-Token` handshake answers while the flag is still false, after the verification check.
 
 ### Zoho notes — then set `ZOHO_ENABLED=true`
 

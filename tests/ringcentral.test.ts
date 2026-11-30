@@ -17,6 +17,7 @@ let nodeEnv: string | undefined;
 const httpCalls: Array<{ url: string; method: string; headers: Record<string, string>; body?: string }> = [];
 let recordingStatus = 200;
 let ringOutStatus = 200;
+let callLogRecords: unknown[] | null = null;
 
 beforeAll(() => {
   nodeEnv = process.env.NODE_ENV;
@@ -32,6 +33,7 @@ beforeEach(async () => {
   httpCalls.length = 0;
   recordingStatus = 200;
   ringOutStatus = 200;
+  callLogRecords = null;
   for (const key of integrationEnvKeys()) {
     delete process.env[key];
   }
@@ -67,6 +69,12 @@ const mockRingCentral: RingCentralHttp = async (url, init) => {
       uri: "https://platform.devtest.ringcentral.com/restapi/v1.0/account/111/extension/222/ring-out/255",
       status: { callStatus: "InProgress", callerStatus: "InProgress", calleeStatus: "InProgress" },
     });
+  }
+  if (url.includes("/call-log")) {
+    if (callLogRecords === null) {
+      return jsonResponse(404, { message: "call log not indexed" });
+    }
+    return jsonResponse(200, { records: callLogRecords });
   }
   if (url.includes("/recording/")) {
     if (recordingStatus !== 200) {
@@ -493,6 +501,122 @@ describe("ringcentral", () => {
     delete process.env.RINGCENTRAL_WEBHOOK_VERIFICATION_TOKEN;
     const production = await postWebhook(connected, "");
     expect(production.status).toBe(403);
+  });
+
+  it("stores a finished telephony session from the call log and keeps an in-progress event", async () => {
+    const admin = await tokenFor("ADMIN", { email: "admin@example.com", firstName: "Ada", lastName: "Admin" });
+    const amy = await tokenFor("SALES", { email: "amy@example.com", firstName: "Amy", lastName: "Alpha" });
+    enableRingCentral();
+    const lead = await request(app).post("/api/v1/leads").set(auth(admin.token)).send({
+      firstName: "Maria",
+      lastName: "Chen",
+      phone: "416-555-0142",
+      source: "Phone",
+      ownerId: amy.user.id,
+    });
+    callLogRecords = [connected.body];
+
+    const setup = await postWebhook({
+      event: "/restapi/v1.0/account/111/extension/222/telephony/sessions",
+      timestamp: "2026-11-19T20:14:00.000Z",
+      body: {
+        telephonySessionId: "s-live",
+        eventTime: "2026-11-19T20:14:00.000Z",
+        parties: [
+          {
+            direction: "Outbound",
+            to: { phoneNumber: "+14165550142" },
+            from: { phoneNumber: "+14165550100" },
+            status: { code: "Setup" },
+          },
+        ],
+      },
+    });
+    expect(setup.status).toBe(200);
+    expect(setup.body.results).toEqual([]);
+    expect(httpCalls.some((call) => call.url.includes("/call-log"))).toBe(false);
+
+    const finished = await postWebhook({
+      event: "/restapi/v1.0/account/111/extension/222/telephony/sessions",
+      timestamp: "2026-11-19T20:18:12.000Z",
+      body: {
+        telephonySessionId: "s-connected-1",
+        eventTime: "2026-11-19T20:18:12.000Z",
+        parties: [
+          {
+            direction: "Outbound",
+            to: { phoneNumber: "+14165550142", name: "Maria Chen" },
+            from: { phoneNumber: "+14165550100" },
+            status: { code: "Disconnected" },
+            recordings: [{ id: "rec-connected-1", active: false }],
+          },
+        ],
+      },
+    });
+    expect(finished.status).toBe(200);
+    expect(finished.body.results[0]).toMatchObject({
+      externalId: "s-connected-1",
+      leadId: lead.body.data.id,
+      created: true,
+    });
+    const detail = await request(app).get(`/api/v1/calls/${finished.body.results[0].callId}`).set(auth(amy.token));
+    expect(detail.body.data).toMatchObject({
+      result: "Connected",
+      durationSeconds: 252,
+      recordingAvailable: true,
+    });
+    expect(httpCalls.some((call) => call.url.includes("/call-log?telephonySessionId=s-connected-1"))).toBe(true);
+
+    callLogRecords = [];
+    const early = await postWebhook({
+      event: "/restapi/v1.0/account/111/extension/222/telephony/sessions",
+      timestamp: "2026-11-19T21:00:00.000Z",
+      body: {
+        telephonySessionId: "s-early",
+        eventTime: "2026-11-19T21:00:00.000Z",
+        parties: [
+          {
+            direction: "Outbound",
+            to: { phoneNumber: "+14165550142" },
+            from: { phoneNumber: "+14165550100" },
+            status: { code: "Disconnected" },
+            missedCall: false,
+          },
+        ],
+      },
+    });
+    expect(early.body.results[0]).toMatchObject({ externalId: "s-early", created: true });
+    const earlyRow = await prisma.salesCall.findUnique({ where: { id: early.body.results[0].callId } });
+    expect(earlyRow).toMatchObject({ result: "Connected", durationSeconds: null, leadId: lead.body.data.id });
+
+    callLogRecords = [
+      {
+        ...connected.body,
+        telephonySessionId: "s-early",
+        sessionId: "s-early",
+        id: "s-early",
+      },
+    ];
+    const filled = await postWebhook({
+      event: "/restapi/v1.0/account/111/extension/222/telephony/sessions",
+      timestamp: "2026-11-19T21:00:05.000Z",
+      body: {
+        telephonySessionId: "s-early",
+        eventTime: "2026-11-19T21:00:05.000Z",
+        parties: [
+          {
+            direction: "Outbound",
+            to: { phoneNumber: "+14165550142" },
+            from: { phoneNumber: "+14165550100" },
+            status: { code: "Disconnected" },
+          },
+        ],
+      },
+    });
+    expect(filled.body.results[0]).toMatchObject({ callId: early.body.results[0].callId, created: false });
+    const updated = await prisma.salesCall.findUnique({ where: { id: early.body.results[0].callId } });
+    expect(updated?.durationSeconds).toBe(252);
+    expect(await prisma.leadTimelineEvent.count({ where: { leadId: lead.body.data.id, kind: "Call" } })).toBe(2);
   });
 
   it("still logs a manual call without dialing", async () => {

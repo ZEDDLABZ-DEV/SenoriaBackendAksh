@@ -259,6 +259,7 @@ export async function logRingCentralCall(input: {
   });
   if (existing) {
     await fillRingCentralRecording(existing, input.recordingUrl);
+    await fillRingCentralDuration(existing, input);
     return { id: existing.id, created: false, leadId: existing.leadId };
   }
 
@@ -308,10 +309,31 @@ export async function logRingCentralCall(input: {
       throw error;
     }
     await fillRingCentralRecording(winner, input.recordingUrl);
+    await fillRingCentralDuration(winner, input);
     return { id: winner.id, created: false, leadId: winner.leadId };
   }
 
   return { id: callId, created: true, leadId: input.leadId };
+}
+
+async function fillRingCentralDuration(
+  existing: { id: string; durationSeconds: number | null },
+  input: { durationSeconds: number | null; result: CallResult; startedAt: Date; endedAt: Date | null; syncError: string | null },
+): Promise<void> {
+  if (existing.durationSeconds !== null || input.durationSeconds === null) {
+    return;
+  }
+  await prisma.salesCall.update({
+    where: { id: existing.id },
+    data: {
+      durationSeconds: input.durationSeconds,
+      result: input.result,
+      startedAt: input.startedAt,
+      endedAt: input.endedAt,
+      lastSyncedAt: now(),
+      syncError: input.syncError,
+    },
+  });
 }
 
 async function fillRingCentralRecording(

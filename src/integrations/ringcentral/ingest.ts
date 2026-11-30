@@ -3,8 +3,8 @@ import { prisma } from "../../lib/prisma";
 import { logRingCentralCall } from "../../services/calls.service";
 import { logIntegration } from "../log";
 import { isIntegrationEnabled } from "../status";
-import { fetchRecordingContentUri } from "./client";
-import { readCallLogs, type ParsedCallLog } from "./cdr";
+import { fetchCallLogRecords, fetchRecordingContentUri } from "./client";
+import { readCallLogs, readTelephonySession, type CallLogRead, type ParsedCallLog } from "./cdr";
 
 export type RingCentralIngestResult = {
   externalId: string;
@@ -26,7 +26,7 @@ export async function ingestRingCentralCalls(payload: unknown): Promise<RingCent
     return [];
   }
   const results: RingCentralIngestResult[] = [];
-  for (const item of readCallLogs(payload)) {
+  for (const item of await callLogReads(payload)) {
     if (!item.ok) {
       logIntegration("skipped", { integration: "ringcentral", externalId: item.externalId });
       continue;
@@ -39,6 +39,26 @@ export async function ingestRingCentralCalls(payload: unknown): Promise<RingCent
     }
   }
   return results;
+}
+
+async function callLogReads(payload: unknown): Promise<CallLogRead[]> {
+  const session = readTelephonySession(payload);
+  if (session.kind === "progress") {
+    logIntegration("skipped", { integration: "ringcentral", externalId: session.externalId });
+    return [];
+  }
+  if (session.kind !== "finished") {
+    return readCallLogs(payload);
+  }
+  const records = await fetchCallLogRecords(session.externalId);
+  if (records.length === 0) {
+    return readCallLogs([session.fallback]);
+  }
+  const parsed = readCallLogs(records);
+  if (parsed.some((item) => item.ok)) {
+    return parsed;
+  }
+  return readCallLogs([session.fallback]);
 }
 
 async function storeCallLog(call: ParsedCallLog): Promise<RingCentralIngestResult> {

@@ -41,6 +41,72 @@ export function readCallLogs(payload: unknown): CallLogRead[] {
   return callLogInputs(payload).map(readCallLog);
 }
 
+export type TelephonySessionRead =
+  | { kind: "not_session" }
+  | { kind: "progress"; externalId: string | null }
+  | { kind: "finished"; externalId: string; fallback: Record<string, unknown> };
+
+const TERMINAL_SESSION_CODES = new Set(["disconnected", "gone", "voicemail", "voice mail"]);
+
+/**
+ * A telephony session notification is not a call log. In-progress parties are ignored.
+ * A finished party becomes a call-log shaped record when the call log itself is not ready.
+ */
+export function readTelephonySession(payload: unknown): TelephonySessionRead {
+  if (!payload || typeof payload !== "object") {
+    return { kind: "not_session" };
+  }
+  const root = payload as Record<string, unknown>;
+  const event = typeof root.event === "string" ? root.event : "";
+  const body =
+    root.body && typeof root.body === "object" && !Array.isArray(root.body)
+      ? (root.body as Record<string, unknown>)
+      : null;
+  const parties = body && Array.isArray(body.parties) ? body.parties : null;
+  const sessionEvent = event.includes("/telephony/sessions");
+  const sessionBody = Boolean(parties) && body !== null && !("startTime" in body) && !("direction" in body);
+  if ((!sessionEvent && !sessionBody) || !body || !parties) {
+    return { kind: "not_session" };
+  }
+
+  const externalId = readExternalId(body);
+  const finished = parties.filter(isTerminalParty);
+  if (finished.length === 0) {
+    return { kind: "progress", externalId };
+  }
+  if (!externalId) {
+    return { kind: "progress", externalId: null };
+  }
+  const party = chooseParty(finished);
+  if (!party) {
+    return { kind: "progress", externalId };
+  }
+  const direction = readDirection(party.direction);
+  if (!direction) {
+    return { kind: "progress", externalId };
+  }
+  const startedAt = readDate(body.eventTime) ?? readDate(root.timestamp);
+  if (!startedAt) {
+    return { kind: "progress", externalId };
+  }
+  return {
+    kind: "finished",
+    externalId,
+    fallback: {
+      id: externalId,
+      sessionId: readExternalId({ sessionId: body.sessionId }) ?? externalId,
+      telephonySessionId: externalId,
+      startTime: startedAt.toISOString(),
+      type: "Voice",
+      direction,
+      result: sessionResult(party),
+      to: party.to,
+      from: party.from,
+      recording: sessionRecording(party),
+    },
+  };
+}
+
 export function callLogInputs(payload: unknown): unknown[] {
   if (Array.isArray(payload)) {
     return payload;
@@ -200,6 +266,52 @@ function readEndpoint(value: unknown): { phone: string; name: string | null } | 
   const name = (value as { name?: unknown }).name;
   const partyName = typeof name === "string" && name.trim() ? name.trim() : null;
   return { phone, name: partyName };
+}
+
+function isTerminalParty(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const code = (value as { status?: { code?: unknown } }).status?.code;
+  return typeof code === "string" && TERMINAL_SESSION_CODES.has(code.trim().toLowerCase());
+}
+
+function chooseParty(parties: Record<string, unknown>[]): Record<string, unknown> | null {
+  const directed = parties.filter((party) => readDirection(party.direction));
+  const pool = directed.length > 0 ? directed : parties;
+  return pool.find((party) => sessionRecording(party)) ?? pool[0] ?? null;
+}
+
+function sessionResult(party: Record<string, unknown>): string {
+  if (party.missedCall === true) {
+    return "Missed";
+  }
+  const code = (party.status as { code?: unknown } | undefined)?.code;
+  const normalized = typeof code === "string" ? code.trim().toLowerCase() : "";
+  if (normalized === "voicemail" || normalized === "voice mail") {
+    return "Voicemail";
+  }
+  if (normalized === "disconnected") {
+    return "Call connected";
+  }
+  return "No Answer";
+}
+
+function sessionRecording(party: Record<string, unknown>): { id: string } | undefined {
+  const recordings = party.recordings;
+  if (!Array.isArray(recordings)) {
+    return undefined;
+  }
+  for (const recording of recordings) {
+    if (!recording || typeof recording !== "object") {
+      continue;
+    }
+    const id = (recording as { id?: unknown }).id;
+    if (typeof id === "string" && id.trim()) {
+      return { id: id.trim() };
+    }
+  }
+  return undefined;
 }
 
 function readRecording(value: unknown): { id: string | null; contentUri: string | null } {
