@@ -3,7 +3,7 @@ export type LeadStage = (typeof LEAD_STAGES)[number];
 
 export const CLOSED_LEAD_STAGES: LeadStage[] = ["Won", "Lost"];
 
-export const LEAD_SOURCES = ["Facebook", "Instagram", "Phone", "Referral"] as const;
+export const LEAD_SOURCES = ["Facebook", "Insta", "Phone", "Referral", "Zoho"] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
 export const QUEUE_FILTERS = ["new", "due", "overdue", "mine"] as const;

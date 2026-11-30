@@ -337,7 +337,12 @@ describe("outlook calendar", () => {
       followUpTime: "10:00",
     });
     expect(note.status).toBe(200);
-    expect(calls).toEqual([]);
+    expect(note.body.data.meetingId).toEqual(expect.any(String));
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "POST https://graph.microsoft.com/v1.0/users/calendar%40senoria.test/events",
+    ]);
+    const followUp = await prisma.salesMeeting.findUnique({ where: { id: note.body.data.meetingId } });
+    expect(followUp).toMatchObject({ externalSource: "outlook", externalId: "evt-2", syncError: null, calendarUserId: null });
 
     calls = [];
     const removed = await request(app).delete(`/api/v1/sales/meetings/${id}`).set(auth(amy.token));

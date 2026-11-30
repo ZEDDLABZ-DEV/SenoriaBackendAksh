@@ -54,7 +54,8 @@ Auth: `ADMIN` or `SALES`.
   "meta": { "enabled": false, "configured": false },
   "ringcentral": { "enabled": false, "configured": false },
   "zoho": { "enabled": false, "configured": false },
-  "outlook": { "enabled": false, "configured": false }
+  "outlook": { "enabled": false, "configured": false },
+  "microsoftCalendar": { "enabled": false, "configured": false, "connected": false, "accountEmail": null }
 }
 ```
 
@@ -105,7 +106,7 @@ A Graph lookup failure returns `500` so Meta retries. A payload that is not a pa
 2. If a lead already has `externalSource=meta` and `externalId` equal to that id, return that lead and do not create another. Graph is not called.
 3. If the webhook value has no `field_data`, `GET https://graph.facebook.com/{version}/{leadgen_id}` with the page access token and `fields=id,created_time,field_data,platform`.
 4. Map fields, then call the existing lead create path with no owner so round-robin assigns an active salesperson.
-5. Store `externalSource=meta`, `externalId` as the Meta lead id, and `lastSyncedAt`. The timeline is the usual lead-ad line plus the assignment line. `source` is `Instagram` when the platform is `ig` or `instagram`, otherwise `Facebook`.
+5. Store `externalSource=meta`, `externalId` as the Meta lead id, and `lastSyncedAt`. The timeline is the usual lead-ad line plus the assignment line. `source` is `Insta` when the platform is `ig` or `instagram`, otherwise `Facebook`.
 
 ### Field map
 
@@ -393,7 +394,7 @@ Example JSON body (Amit Bishnoi sample, also stored at `tests/fixtures/zoho/amit
 }
 ```
 
-That sample becomes one Senoria lead: Amit Bishnoi, `amit@sample.com`, phone `9876543210`, source `Phone`, stage `Contacted`, about `testing notes`, `externalSource=zoho`, `externalId=82810000000332025`. Round-robin assigns an active salesperson. The timeline records `Lead received from Zoho.` A second delivery of the same body does not create another lead and does not add another timeline row.
+That sample becomes one Senoria lead: Amit Bishnoi, `amit@sample.com`, phone `9876543210`, source `Zoho`, stage `Contacted`, about `testing notes`, `externalSource=zoho`, `externalId=82810000000332025`. Round-robin assigns an active salesperson. The timeline records `Lead received from Zoho.` A second delivery of the same body does not create another lead and does not add another timeline row.
 
 A body that is only an id is loaded with `GET https://www.zohoapis.ca/crm/v2/Leads/{id}` when the OAuth values look real. Placeholder OAuth skips that call and creates no lead. A body that already has the fields above does not call Zoho.
 
@@ -413,15 +414,11 @@ An update writes `Updated from Zoho.` on the timeline when a field changes. The 
 
 `config/zoho-lead-map.json` is the map, read from the process working directory. `ZOHO_LEAD_MAP` is a JSON object that overrides it. `ZOHO_LEAD_MAP_FILE` points at a different file. A missing or invalid file falls back to the same map compiled into the API. The process still boots.
 
-Unknown `Lead_Source` values become `Referral`. Unknown `Lead_Status` values become `New`. The raw Zoho value is stored on the lead as `Zoho Lead_Source: …` or `Zoho Lead_Status: …` in `about`, and on the timeline `meta`. A value that is in the map is not copied into `about`.
+A lead that arrives from Zoho is stored with `source` `Zoho`. Zoho's own Lead Source picklist does not change that column. Unknown `Lead_Status` values become `New`. An unrecognized `Lead_Source` or `Lead_Status` is stored on the lead as `Zoho Lead_Source: …` or `Zoho Lead_Status: …` in `about`, and on the timeline `meta`. A value that is in the map is not copied into `about`.
 
 | Zoho `Lead_Source` | Senoria `source` |
 | --- | --- |
-| Facebook | Facebook |
-| X (Twitter) | Instagram |
-| Cold Call, Chat, Sales Email Alias | Phone |
-| Employee Referral, External Referral, Partner, Seminar Partner, Internal Seminar, Trade Show, Advertisement, Online Store, Public Relations, Web Download, Web Research | Referral |
-| anything else | Referral, and the raw value is stored |
+| any value, including a blank | Zoho |
 
 | Zoho `Lead_Status` | Senoria `stage` |
 | --- | --- |
@@ -431,7 +428,7 @@ Unknown `Lead_Source` values become `Referral`. Unknown `Lead_Status` values bec
 | Not Qualified, Junk Lead, Lost Lead | Lost |
 | anything else | New, and the raw value is stored |
 
-A missing source or status on an update leaves the stored Senoria value as it was. On create, a missing source uses `Referral` and a missing status uses `New`, without a raw line.
+A missing status on an update leaves the stored Senoria stage as it was. On create, a missing status uses `New`, without a raw line. Source is `Zoho` on create and on an update of a lead that arrived from Zoho. A lead that already arrived from Meta keeps `Facebook` or `Insta`.
 
 ### AWS
 
@@ -512,7 +509,9 @@ The Graph event id is stored as `externalSource=outlook` and `externalId` on the
 
 A second push of the same meeting updates the stored event instead of creating another one.
 
-A follow-up note that also creates a meeting does not call Graph. `POST /api/v1/sales/meetings/:id/outlook` pushes that meeting later.
+A follow-up note that includes `followUpDate` creates the meeting and then pushes it. Clearing or changing `nextStepAt` on the lead moves or removes that meeting, and the calendar event follows. Assigning the lead moves its meetings to the new owner.
+
+`POST /api/v1/sales/meetings/:id/outlook` pushes that meeting later.
 
 ### Push one meeting
 
@@ -553,6 +552,26 @@ The meeting is saved before Outlook is called. The request then waits for that G
 The error is one JSON line, `integration sync failed`, with `integration` `outlook`, `success` false, and the Senoria `meetingId`. The log does not include the client secret, the access token, or the Graph body. The meeting's `syncError` is a short message such as `Outlook request failed with status 500`. A create that fails leaves `externalId` null. An update or delete that fails keeps the previous `externalId`. Nothing is retried automatically. Saving the meeting again, or calling the push endpoint, runs a new attempt.
 
 A flag set without all four values is disabled. Graph is not called and `syncError` is left null.
+
+### Personal calendars
+
+`MICROSOFT_CALENDAR_ENABLED=true` writes the meeting onto the lead owner's own mailbox after that person connects. The shared mailbox is used only when that owner has not connected and `OUTLOOK_ENABLED` is true. One meeting stores one Graph event id.
+
+The app registration is the same client id, secret, and tenant. Add a Web redirect URI of `https://<api-host>/api/v1/integrations/microsoft/callback` and the delegated Graph permissions `Calendars.ReadWrite`, `offline_access`, and `User.Read`. Admin-consent them. Put that redirect URI in `OUTLOOK_REDIRECT_URI` (or `MICROSOFT_REDIRECT_URI`).
+
+`GET /api/v1/integrations/microsoft/connect` returns `{ "url": "https://login.microsoftonline.com/..." }` for the signed-in admin or salesperson. The browser opens that URL. Microsoft redirects to the callback, which stores an encrypted refresh token and sends the browser to `MICROSOFT_CALENDAR_SUCCESS_URL`, or to the first CORS origin plus `/settings/calendar`, with `?microsoft=connected`. A denied or failed consent uses `microsoft=denied` or `microsoft=error`. No token is on that URL.
+
+`DELETE /api/v1/integrations/microsoft/connection` removes the stored refresh token for the signed-in user. Existing Outlook events are left in place.
+
+`GET /api/v1/integrations/status` adds:
+
+```json
+"microsoftCalendar": { "enabled": false, "configured": false, "connected": false, "accountEmail": null }
+```
+
+`connected` and `accountEmail` describe the signed-in user. `enabled` is true only when the flag is `true` and the client id, secret, tenant, and redirect URI are set. The shared mailbox is not required for this block.
+
+A connected owner's create, update, and delete call `POST`, `PATCH`, and `DELETE /v1.0/me/events` with that user's token. The meeting stores `calendar_user_id` as that user. Reassigning the lead deletes the event on the previous owner's calendar and creates it on the new owner's calendar when the new owner is connected. A new owner who has not connected leaves the previous event in place until they connect and the meeting is saved again.
 
 ## Webhook limits and replay
 
@@ -651,6 +670,19 @@ Required. For each name, the `OUTLOOK_` value is used when it is non-empty. The 
 - `OUTLOOK_CALENDAR_USER` or `MICROSOFT_CALENDAR_USER`
 
 Grant the Graph application permission `Calendars.ReadWrite`, admin-consent it, and limit the app to that mailbox before setting the flag.
+
+### Personal calendars — then set `MICROSOFT_CALENDAR_ENABLED=true`
+
+Uses the same client id, secret, and tenant as Outlook. The shared mailbox is not required.
+
+- `OUTLOOK_CLIENT_ID` or `MICROSOFT_CLIENT_ID`
+- `OUTLOOK_CLIENT_SECRET` or `MICROSOFT_CLIENT_SECRET`
+- `OUTLOOK_TENANT_ID` or `MICROSOFT_TENANT_ID`
+- `OUTLOOK_REDIRECT_URI` or `MICROSOFT_REDIRECT_URI`
+
+Optional: `MICROSOFT_CALENDAR_SUCCESS_URL`.
+
+Grant the delegated Graph permissions `Calendars.ReadWrite`, `offline_access`, and `User.Read`, and admin-consent them. The redirect URI is `https://<api-host>/api/v1/integrations/microsoft/callback`. Each salesperson still has to open the connect URL once.
 
 ### Smoke while the flags are still false
 

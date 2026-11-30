@@ -57,6 +57,8 @@ model User {
   salesRoundRobinStates   SalesRoundRobinState[]
   salesCalls              SalesCall[] @relation("CallOwner")
   salesMeetings           SalesMeeting[] @relation("MeetingOwner")
+  calendarMeetings        SalesMeeting[] @relation("MeetingCalendarUser")
+  microsoftCalendar       MicrosoftCalendarConnection?
 
   @@index([role, status])
   @@map("users")
@@ -799,10 +801,26 @@ model SalesMeeting {
   externalId     String?   @map("external_id")
   lastSyncedAt   DateTime? @map("last_synced_at") @db.Timestamptz(6)
   syncError      String?   @map("sync_error")
+  calendarUserId String?   @map("calendar_user_id") @db.Uuid
 
-  lead  Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  owner User  @relation("MeetingOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  lead         Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  owner        User  @relation("MeetingOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  calendarUser User? @relation("MeetingCalendarUser", fields: [calendarUserId], references: [id], onDelete: SetNull)
 
   @@index([ownerId, startAt])
+  @@index([calendarUserId])
   @@map("sales_meetings")
+}
+
+model MicrosoftCalendarConnection {
+  userId       String   @id @map("user_id") @db.Uuid
+  refreshToken String   @map("refresh_token")
+  accountEmail String   @map("account_email")
+  connectedAt  DateTime @default(now()) @map("connected_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  syncError    String?  @map("sync_error")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("microsoft_calendar_connections")
 }

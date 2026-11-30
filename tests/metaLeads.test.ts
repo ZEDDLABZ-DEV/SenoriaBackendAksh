@@ -116,13 +116,13 @@ describe("meta lead ads webhook", () => {
     expect(row?.lastName).toBe("Chen");
     expect(row?.email).toBe("maria.chen@email.com");
     expect(row?.phone).toBe("+14165550142");
-    expect(row?.source).toBe("Instagram");
+    expect(row?.source).toBe("Insta");
     expect(row?.ownerId).toBe(rep.id);
     expect(row?.externalSource).toBe("meta");
     expect(row?.externalId).toBe(LEADGEN_ID);
     expect(row?.lastSyncedAt).toBeTruthy();
     expect(row?.timeline.map((event) => `${event.kind}:${event.text}`)).toEqual([
-      "Lead:Lead received from a Instagram lead ad.",
+      "Lead:Lead received from an Insta lead ad.",
       "Assignment:Assigned to Amy Alpha.",
     ]);
 

@@ -113,7 +113,7 @@ BEGIN
     ALTER TABLE "leads" ADD CONSTRAINT "leads_stage_check" CHECK ("stage" IN ('New', 'Contacted', 'Qualified', 'Visit booked', 'Won', 'Lost'));
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'leads_source_check') THEN
-    ALTER TABLE "leads" ADD CONSTRAINT "leads_source_check" CHECK ("source" IN ('Facebook', 'Instagram', 'Phone', 'Referral'));
+    ALTER TABLE "leads" ADD CONSTRAINT "leads_source_check" CHECK ("source" IN ('Facebook', 'Insta', 'Phone', 'Referral', 'Zoho'));
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'leads_first_name_check') THEN
     ALTER TABLE "leads" ADD CONSTRAINT "leads_first_name_check" CHECK (length(btrim("first_name")) > 0);

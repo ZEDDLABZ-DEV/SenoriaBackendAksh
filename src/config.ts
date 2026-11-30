@@ -104,7 +104,7 @@ export const integrationEnv: Record<IntegrationName, IntegrationEnvSpec> = {
   outlook: {
     flag: "OUTLOOK_ENABLED",
     required: ["OUTLOOK_CLIENT_ID", "OUTLOOK_CLIENT_SECRET", "OUTLOOK_TENANT_ID", "OUTLOOK_CALENDAR_USER"],
-    optional: [],
+    optional: ["OUTLOOK_REDIRECT_URI", "MICROSOFT_CALENDAR_ENABLED", "MICROSOFT_CALENDAR_SUCCESS_URL"],
   },
 };
 
@@ -118,7 +118,49 @@ const INTEGRATION_ENV_ALIASES: Record<string, string> = {
   OUTLOOK_CLIENT_SECRET: "MICROSOFT_CLIENT_SECRET",
   OUTLOOK_TENANT_ID: "MICROSOFT_TENANT_ID",
   OUTLOOK_CALENDAR_USER: "MICROSOFT_CALENDAR_USER",
+  OUTLOOK_REDIRECT_URI: "MICROSOFT_REDIRECT_URI",
 };
+
+export type MicrosoftCalendarSettings = {
+  clientId: string;
+  clientSecret: string;
+  tenantId: string;
+  redirectUri: string;
+  successUrl: string;
+  flagEnabled: boolean;
+  configured: boolean;
+  enabled: boolean;
+};
+
+/** Delegated calendar. Uses the Outlook app credentials. The shared mailbox is not required. */
+export function microsoftCalendarSettings(): MicrosoftCalendarSettings {
+  const clientId = readEnv("OUTLOOK_CLIENT_ID");
+  const clientSecret = readEnv("OUTLOOK_CLIENT_SECRET");
+  const tenantId = readEnv("OUTLOOK_TENANT_ID");
+  const redirectUri = readEnv("OUTLOOK_REDIRECT_URI");
+  const successUrl = readEnv("MICROSOFT_CALENDAR_SUCCESS_URL");
+  const flagEnabled = readEnv("MICROSOFT_CALENDAR_ENABLED").toLowerCase() === "true";
+  const configured = [clientId, clientSecret, tenantId].every((value) => value.length > 0) && isHttpUrl(redirectUri);
+  return {
+    clientId,
+    clientSecret,
+    tenantId,
+    redirectUri,
+    successUrl: isHttpUrl(successUrl) ? successUrl : "",
+    flagEnabled,
+    configured,
+    enabled: flagEnabled && configured,
+  };
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
 
 function readEnv(name: string): string {
   const value = (process.env[name] ?? "").trim();

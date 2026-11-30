@@ -79,7 +79,7 @@ These power `/sales`, `/sales/new`, `/sales/[id]`, and `/profile` for sales user
 
 ```ts
 type LeadStage = "New" | "Contacted" | "Qualified" | "Visit booked" | "Won" | "Lost";
-type LeadSource = "Facebook" | "Instagram" | "Phone" | "Referral";
+type LeadSource = "Facebook" | "Insta" | "Phone" | "Referral" | "Zoho";
 type QueueFilter = "new" | "due" | "overdue" | "mine";
 type CallDirection = "Outbound" | "Inbound";
 type CallResult = "Connected" | "No answer" | "Voicemail" | "Missed";
@@ -290,7 +290,7 @@ Include `queues` computed for the **requesting user** (so `mine` is meaningful).
   "lastName": "string",
   "phone": "string",
   "email": "string | optional",
-  "source": "Facebook | Instagram | Phone | Referral",
+  "source": "Facebook | Insta | Phone | Referral | Zoho",
   "about": "string | optional",
   "ownerId": "string | optional"
 }
@@ -753,7 +753,7 @@ UI copy today: “Nothing here is saved, dialed, or sent to Zoho, Meta, RingCent
 File: `Senoria Admin/src/lib/sales-portal.ts` (mock only).
 
 - Stages: `New` → `Contacted` → `Qualified` → `Visit booked` → `Won` | `Lost`
-- Sources: `Facebook`, `Instagram`, `Phone`, `Referral`
+- Sources: `Facebook`, `Insta`, `Phone`, `Referral`, `Zoho`
 - Note outcomes on Today: `Connected`, `No answer`, `Voicemail`, `Booked`
 - Call results: `Connected`, `No answer`, `Voicemail`, `Missed`
 - Meeting kinds: `Call`, `Visit`

@@ -126,8 +126,8 @@ export async function seedSalesWorkspace(): Promise<void> {
       lastName: "Okonkwo",
       phone: "647-555-0138",
       email: "james.okonkwo@senoria.seed",
-      source: "Instagram",
-      about: "New enquiry from Instagram. No follow-up time set yet.",
+      source: "Insta",
+      about: "New enquiry from Insta. No follow-up time set yet.",
     });
 
     const shah = await lead(sam, addDays(today, -4), "10:00", {
@@ -193,7 +193,7 @@ export async function seedSalesWorkspace(): Promise<void> {
       lastName: "Lang",
       phone: "905-555-0144",
       email: "robert.lang@senoria.seed",
-      source: "Instagram",
+      source: "Insta",
       about: "Asked for a callback. We have not reached him yet.",
     });
     await call(priya, yesterday, "16:00", {
@@ -320,7 +320,7 @@ export async function seedSalesWorkspace(): Promise<void> {
       lastName: "Blake",
       phone: "416-555-0194",
       email: "susan.blake@senoria.seed",
-      source: "Instagram",
+      source: "Insta",
       about: "Chose another provider.",
     });
     at(addDays(today, -3), "17:00");

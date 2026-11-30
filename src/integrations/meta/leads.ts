@@ -145,7 +145,7 @@ function splitName(
 function sourceFromPlatform(platform: string | undefined): LeadSource {
   const value = (platform ?? "").trim().toLowerCase();
   if (value === "ig" || value === "instagram") {
-    return "Instagram";
+    return "Insta";
   }
   return "Facebook";
 }

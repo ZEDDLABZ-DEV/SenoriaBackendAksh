@@ -14,7 +14,10 @@ import { calendarDateForOffset } from "../lib/timezone";
 import { caregiverEmailSchema, clockSchema, isoDateSchema, parsePageQuery, parseWithSchema, type PageQuery } from "./common";
 
 const leadStageSchema = z.enum(LEAD_STAGES);
-const leadSourceSchema = z.enum(LEAD_SOURCES);
+const leadSourceSchema = z.preprocess(
+  (value) => (value === "Instagram" ? "Insta" : value),
+  z.enum(LEAD_SOURCES),
+);
 const noteOutcomeSchema = z.enum(NOTE_OUTCOMES);
 const optionalEmail = z.union([caregiverEmailSchema, z.literal(""), z.null()]).optional();
 

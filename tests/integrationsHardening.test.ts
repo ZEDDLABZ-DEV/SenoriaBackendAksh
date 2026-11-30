@@ -211,6 +211,7 @@ describe("integration hardening", () => {
       ringcentral: { enabled: false, configured: false },
       zoho: { enabled: false, configured: false },
       outlook: { enabled: false, configured: false },
+      microsoftCalendar: { enabled: false, configured: false, connected: false, accountEmail: null },
     });
     await salesWrites(admin.token, sales.user.id);
   });
@@ -230,6 +231,7 @@ describe("integration hardening", () => {
         ringcentral: { enabled: false, configured: false },
         zoho: { enabled: false, configured: false },
         outlook: { enabled: false, configured: false },
+        microsoftCalendar: { enabled: false, configured: false, connected: false, accountEmail: null },
       });
       await salesWrites(admin.token, sales.user.id);
       const warnings = warn.mock.calls.map((call) => String(call[0]));

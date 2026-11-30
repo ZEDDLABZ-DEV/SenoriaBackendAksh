@@ -16,6 +16,14 @@ export function outlookHttp(
   init: { method: string; headers: Record<string, string>; body?: string },
 ): Promise<Response> {
   assertIntegrationCallable("outlook");
+  return outlookTransport(url, init);
+}
+
+/** Graph and token calls for a signed-in mailbox. The caller checks that the calendar is enabled. */
+export function outlookTransport(
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+): Promise<Response> {
   return http(url, init);
 }
 

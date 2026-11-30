@@ -8,6 +8,8 @@ import { prisma } from "../lib/prisma";
 import { dayBounds, localDateTimeToUtc } from "../lib/timezone";
 import type { LeadListQuery } from "../validation/leads";
 import { externalSyncData } from "../integrations/externalSync";
+import { moveLeadMeetings, reconcileLeadDate } from "../integrations/microsoft/schedule";
+import { syncOutlookMeeting } from "../integrations/outlook/sync";
 import { enqueueZohoNoteSync } from "../integrations/zoho/sync";
 import { pageMeta } from "../validation/common";
 
@@ -175,7 +177,7 @@ export async function updateLead(
   },
   bounds: DayWindow,
 ) {
-  await requireLead(actor, id);
+  const lead = await requireLead(actor, id);
   const data: Prisma.LeadUpdateInput = {};
   if (input.about !== undefined) {
     data.about = input.about;
@@ -202,6 +204,20 @@ export async function updateLead(
       throw notFound();
     }
     throw error;
+  }
+  const nextStep = input.nextStep !== undefined ? input.nextStep : lead.nextStep;
+  const nextAt = input.nextStepAt !== undefined ? input.nextStepAt : lead.nextStepAt;
+  if ((input.nextStep !== undefined && input.nextStep !== lead.nextStep) || !sameInstant(input.nextStepAt, lead.nextStepAt)) {
+    await reconcileLeadDate({
+      leadId: lead.id,
+      ownerId: lead.ownerId,
+      actorId: actor.id,
+      person: displayName(lead),
+      previousStep: lead.nextStep,
+      previousAt: lead.nextStepAt,
+      nextStep,
+      nextAt,
+    });
   }
   return getLead(actor, id, bounds);
 }
@@ -242,6 +258,7 @@ export async function assignLead(actor: SalesActor, id: string, ownerId: string,
       actorId: actor.id,
     });
   });
+  await moveLeadMeetings(lead.id, owner.id);
   return getLead(actor, id, bounds);
 }
 
@@ -311,6 +328,9 @@ export async function addLeadNote(
   });
   const detail = await getLead(actor, id, bounds);
   enqueueZohoNoteSync(lead.id, noteId);
+  if (meetingId) {
+    await syncOutlookMeeting(meetingId, "create");
+  }
   return meetingId ? { ...detail, meetingId } : detail;
 }
 
@@ -553,13 +573,29 @@ export async function appendLeadTimeline(
 }
 
 function intakeText(source: LeadSource): string {
-  if (source === "Facebook" || source === "Instagram") {
-    return `Lead received from a ${source} lead ad.`;
+  if (source === "Facebook") {
+    return "Lead received from a Facebook lead ad.";
+  }
+  if (source === "Insta") {
+    return "Lead received from an Insta lead ad.";
+  }
+  if (source === "Zoho") {
+    return "Lead received from Zoho.";
   }
   if (source === "Phone") {
     return "Lead received by phone.";
   }
   return "Lead received from a referral.";
+}
+
+function sameInstant(next: Date | null | undefined, previous: Date | null): boolean {
+  if (next === undefined) {
+    return true;
+  }
+  if (next === null || previous === null) {
+    return next === previous;
+  }
+  return next.getTime() === previous.getTime();
 }
 
 function displayName(person: { firstName: string; lastName: string }): string {

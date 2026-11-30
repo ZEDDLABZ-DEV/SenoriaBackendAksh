@@ -47,7 +47,7 @@ Replace mock data in Today, Leads, Calls, Calendar, and Salespeople. Keep the ex
 
 ```ts
 type LeadStage = "New" | "Contacted" | "Qualified" | "Visit booked" | "Won" | "Lost";
-type LeadSource = "Facebook" | "Instagram" | "Phone" | "Referral";
+type LeadSource = "Facebook" | "Insta" | "Phone" | "Referral" | "Zoho";
 type QueueFilter = "new" | "due" | "overdue" | "mine";
 type NoteOutcome = "Connected" | "No answer" | "Voicemail" | "Booked";
 type CallDirection = "Outbound" | "Inbound";
@@ -355,6 +355,44 @@ Auth: admin or the meeting owner. Message `"Meeting updated"`. Partial body: `ti
 ### `DELETE /sales/meetings/:id`
 
 Auth: admin or the meeting owner. Message `"Meeting deleted"`. `data` is `{ "id": "uuid" }`. The row is soft-deleted. A linked lead gets `Meeting removed: {title}.` Deleting again is `404`.
+
+A saved meeting, a follow-up date on a note, and a change to `nextStepAt` are written to Microsoft by the API. The portal does not call Graph.
+
+---
+
+## Microsoft calendar
+
+`GET /integrations/status` includes `microsoftCalendar` for the signed-in user:
+
+```json
+{ "enabled": true, "configured": true, "connected": false, "accountEmail": null }
+```
+
+`enabled` is false until the API has Microsoft app credentials and `MICROSOFT_CALENDAR_ENABLED=true`. Show **Connect Microsoft Calendar** when `connected` is false. The note and meeting saves still succeed.
+
+### `GET /integrations/microsoft/connect`
+
+Auth: admin or sales. Message `"Microsoft authorization url"`.
+
+```json
+{ "url": "https://login.microsoftonline.com/..." }
+```
+
+Send the browser to `url`. When the calendar is not configured, the status is still **200**, `url` is null, and `reason` is `microsoft_calendar_not_configured`.
+
+Microsoft returns the browser to the API. The API then redirects to the portal with one query value:
+
+| `microsoft` | Meaning |
+| --- | --- |
+| `connected` | The refresh token is stored |
+| `denied` | The person cancelled |
+| `error` | Microsoft or the token exchange failed |
+
+The default return path is `{first CORS origin}/settings/calendar`. `accountEmail` on the status call is the connected mailbox. Show it after `connected`.
+
+### `DELETE /integrations/microsoft/connection`
+
+Auth: admin or sales. Message `"Microsoft calendar disconnected"`. `data` is `{ "connected": false }`. Outlook events already created are left in place.
 
 ---
 

@@ -139,7 +139,7 @@ describe("zoho inbound lead webhook", () => {
     expect(row?.lastName).toBe("Bishnoi");
     expect(row?.email).toBe("amit@sample.com");
     expect(row?.phone).toBe("9876543210");
-    expect(row?.source).toBe("Phone");
+    expect(row?.source).toBe("Zoho");
     expect(row?.stage).toBe("Contacted");
     expect(row?.about).toBe("testing notes");
     expect(row?.ownerId).toBe(amy.id);
@@ -156,7 +156,7 @@ describe("zoho inbound lead webhook", () => {
       origin: "zoho",
       direction: "inbound",
       leadSource: "Cold Call",
-      mappedSource: "Phone",
+      mappedSource: "Zoho",
       unmappedSource: false,
       leadStatus: "Contact in Future",
       mappedStage: "Contacted",
@@ -223,7 +223,7 @@ describe("zoho inbound lead webhook", () => {
     expect(row?.externalSource).toBe("zoho");
     expect(row?.externalId).toBe(EXTERNAL_ID);
     expect(row?.phone).toBe("9876543210");
-    expect(row?.source).toBe("Phone");
+    expect(row?.source).toBe("Zoho");
     expect(row?.stage).toBe("Contacted");
     expect(row?.timeline.map((event) => event.text)).toContain("Updated from Zoho.");
 
@@ -260,7 +260,7 @@ describe("zoho inbound lead webhook", () => {
     expect(row?.ownerId).toBe(rep.id);
     expect(row?.externalId).toBe(EXTERNAL_ID);
     expect(row?.phone).toBe("9876543210");
-    expect(row?.source).toBe("Phone");
+    expect(row?.source).toBe("Zoho");
     expect(row?.stage).toBe("Contacted");
   });
 
@@ -274,7 +274,7 @@ describe("zoho inbound lead webhook", () => {
     });
     expect(created.body.results[0].created).toBe(true);
     const row = await prisma.lead.findUnique({ where: { id: created.body.results[0].leadId as string } });
-    expect(row?.source).toBe("Referral");
+    expect(row?.source).toBe("Zoho");
     expect(row?.stage).toBe("New");
     expect(row?.about).toBe("testing notes\nZoho Lead_Source: Billboard\nZoho Lead_Status: Not a status");
   });
@@ -288,7 +288,7 @@ describe("zoho inbound lead webhook", () => {
     await createUser({ role: "SALES", firstName: "Amy", lastName: "Alpha", email: "amy-map@example.com" });
     const created = await postLead();
     const row = await prisma.lead.findUnique({ where: { id: created.body.results[0].leadId as string } });
-    expect(row?.source).toBe("Referral");
+    expect(row?.source).toBe("Zoho");
     expect(row?.stage).toBe("Qualified");
   });
 
@@ -347,7 +347,7 @@ describe("zoho inbound lead webhook", () => {
     expect(created.body.results[0].created).toBe(true);
     const row = await prisma.lead.findUnique({ where: { id: created.body.results[0].leadId as string } });
     expect(row?.ownerId).toBe(rep.id);
-    expect(row?.source).toBe("Facebook");
+    expect(row?.source).toBe("Zoho");
     expect(row?.stage).toBe("New");
     expect(row?.externalId).toBe(EXTERNAL_ID);
     expect(calls).toEqual([

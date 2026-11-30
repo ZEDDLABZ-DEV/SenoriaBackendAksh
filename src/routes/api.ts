@@ -127,6 +127,12 @@ import { metaChallenge, metaPostDecision } from "../integrations/meta/signature"
 import { ingestRingCentralCalls } from "../integrations/ringcentral/ingest";
 import { startLeadCall } from "../integrations/ringcentral/start";
 import { ringCentralPostDecision } from "../integrations/ringcentral/webhook";
+import {
+  disconnectMicrosoftCalendar,
+  finishMicrosoftConnect,
+  microsoftCalendarStatus,
+  microsoftConnectLink,
+} from "../integrations/microsoft/oauth";
 import { getIntegrationStatus, isIntegrationEnabled } from "../integrations/status";
 import { getSalesperson, listSalespeople } from "../services/salespeople.service";
 import { requireOwnedAppointment, requireOwnedCarePlan } from "../services/scope";
@@ -400,8 +406,42 @@ apiRouter.get(
 apiRouter.get(
   "/integrations/status",
   adminOrSales,
-  asyncHandler(async (_req, res) => {
-    sendData(res, getIntegrationStatus(), "ok");
+  asyncHandler(async (req, res) => {
+    const actor = salesActor(req);
+    sendData(res, { ...getIntegrationStatus(), microsoftCalendar: await microsoftCalendarStatus(actor.id) }, "ok");
+  }),
+);
+
+apiRouter.get(
+  "/integrations/microsoft/connect",
+  adminOrSales,
+  asyncHandler(async (req, res) => {
+    const actor = salesActor(req);
+    const data = microsoftConnectLink(actor.id);
+    sendData(res, data, data.url ? "Microsoft authorization url" : "Microsoft calendar is not configured");
+  }),
+);
+
+apiRouter.get("/integrations/microsoft/callback", asyncHandler(async (req, res) => {
+  const target = await finishMicrosoftConnect({
+    code: queryString(req.query.code),
+    state: queryString(req.query.state),
+    error: queryString(req.query.error),
+  });
+  if (target.startsWith("text:")) {
+    const result = target.slice("text:".length);
+    res.status(200).type("text/plain").send(result === "connected" ? "Microsoft calendar connected" : "Microsoft calendar was not connected");
+    return;
+  }
+  res.redirect(302, target);
+}));
+
+apiRouter.delete(
+  "/integrations/microsoft/connection",
+  adminOrSales,
+  asyncHandler(async (req, res) => {
+    const actor = salesActor(req);
+    sendData(res, await disconnectMicrosoftCalendar(actor.id), "Microsoft calendar disconnected");
   }),
 );
 
@@ -463,7 +503,11 @@ apiRouter.post(
     const data = await pushMeetingOutlook(actor, req.params.id);
     if (!data.synced) {
       const message =
-        data.reason === "outlook_not_configured" ? "Outlook is not configured" : "Outlook did not save the event";
+        data.reason === "outlook_not_configured"
+          ? "Outlook is not configured"
+          : data.reason === "microsoft_calendar_not_connected"
+            ? "Microsoft calendar is not connected"
+            : "Outlook did not save the event";
       sendData(res, data, message);
       return;
     }
@@ -1592,6 +1636,10 @@ apiRouter.use(
     res.status(404).json(errorBody("The requested resource was not found.", "NOT_FOUND"));
   },
 );
+
+function queryString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
 
 function salesActor(req: Request): SalesActor {
   const context = getRequestContext(req);

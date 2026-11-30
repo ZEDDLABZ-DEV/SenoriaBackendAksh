@@ -51,6 +51,7 @@ export async function resetDatabase(): Promise<void> {
   }
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
+      microsoft_calendar_connections,
       sales_meetings,
       sales_calls,
       lead_timeline_events,

@@ -69,6 +69,7 @@ describe("integration status", () => {
         ringcentral: { enabled: false, configured: false },
         zoho: { enabled: false, configured: false },
         outlook: { enabled: false, configured: false },
+        microsoftCalendar: { enabled: false, configured: false, connected: false, accountEmail: null },
       });
     }
   });
