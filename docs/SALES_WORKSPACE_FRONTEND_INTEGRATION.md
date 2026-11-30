@@ -368,7 +368,7 @@ A saved meeting, a follow-up date on a note, and a change to `nextStepAt` are wr
 { "enabled": true, "configured": true, "connected": false, "accountEmail": null }
 ```
 
-`enabled` is false until the API has Microsoft app credentials and `MICROSOFT_CALENDAR_ENABLED=true`. Show **Connect Microsoft Calendar** when `connected` is false. The note and meeting saves still succeed.
+`enabled` is false until the API has Microsoft app credentials and `MICROSOFT_CALENDAR_ENABLED=true`. Show **Connect Microsoft Calendar** when `connected` is false. Any work or personal Microsoft account can connect. The note and meeting saves still succeed.
 
 ### `GET /integrations/microsoft/connect`
 

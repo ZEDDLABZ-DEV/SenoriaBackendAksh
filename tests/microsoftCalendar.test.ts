@@ -105,6 +105,7 @@ async function connect(token: string, code: string) {
   const start = await request(app).get("/api/v1/integrations/microsoft/connect").set(auth(token));
   expect(start.status).toBe(200);
   const url = new URL(start.body.data.url as string);
+  expect(url.origin + url.pathname).toBe("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
   const state = url.searchParams.get("state");
   expect(state).toEqual(expect.any(String));
   const callback = await request(app).get("/api/v1/integrations/microsoft/callback").query({ code, state });
@@ -134,6 +135,8 @@ describe("personal microsoft calendar", () => {
     const amy = await tokenFor("SALES", { email: "amy@example.com", firstName: "Amy", lastName: "Alpha" });
     const bea = await tokenFor("SALES", { email: "bea@example.com", firstName: "Bea", lastName: "Beta" });
     await connect(amy.token, "code-amy");
+    expect(calls.some((call) => call.url === "https://login.microsoftonline.com/common/oauth2/v2.0/token")).toBe(true);
+    expect(calls.some((call) => call.url.includes("11111111"))).toBe(false);
 
     const row = await prisma.microsoftCalendarConnection.findUnique({ where: { userId: amy.user.id } });
     expect(row?.accountEmail).toBe("amy@senoria.test");

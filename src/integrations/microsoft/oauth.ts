@@ -3,10 +3,13 @@ import { config, microsoftCalendarSettings } from "../../config";
 import { logWarn } from "../../lib/logger";
 import { prisma } from "../../lib/prisma";
 import { microsoftAccountEmail } from "../outlook/client";
-import { outlookTenantSegment, outlookTransport, readOutlookJson } from "../outlook/http";
+import { outlookTransport, readOutlookJson } from "../outlook/http";
 import { decryptSecret, encryptSecret } from "./secret";
 
 const SCOPES = "offline_access https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/User.Read";
+
+/** Work, school, and personal Microsoft accounts. The shared mailbox still uses the tenant id. */
+const MICROSOFT_ACCOUNT_AUTHORITY = "common";
 
 export class MicrosoftCalendarNotConnected extends Error {
   constructor() {
@@ -83,7 +86,7 @@ export function microsoftConnectLink(userId: string): MicrosoftConnectLink {
     expiresIn: 600,
     algorithm: "HS256",
   });
-  const url = new URL(`https://login.microsoftonline.com/${outlookTenantSegment(settings.tenantId)}/oauth2/v2.0/authorize`);
+  const url = new URL(`https://login.microsoftonline.com/${MICROSOFT_ACCOUNT_AUTHORITY}/oauth2/v2.0/authorize`);
   url.searchParams.set("client_id", settings.clientId);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("redirect_uri", settings.redirectUri);
@@ -220,9 +223,7 @@ async function refreshAccessToken(refreshToken: string): Promise<TokenResponse> 
 }
 
 async function requestToken(fields: Record<string, string>): Promise<TokenResponse> {
-  const settings = microsoftCalendarSettings();
-  const tenant = outlookTenantSegment(settings.tenantId);
-  const response = await outlookTransport(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
+  const response = await outlookTransport(`https://login.microsoftonline.com/${MICROSOFT_ACCOUNT_AUTHORITY}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams(fields).toString(),
