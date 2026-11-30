@@ -2,7 +2,7 @@
 
 **Give this file to Cursor in the Senoria Admin frontend.** It describes the sales workspace APIs that are now implemented. Replace the mock data in Today, Leads, Calls, Calendar, and Salespeople with these calls.
 
-**Do not build:** Meta, RingCentral, Zoho, Outlook, click-to-call, or a composite `GET /sales/today`. The screens compose the endpoints below. `GET /calls/summary` does not exist; count results from the call list.
+**Do not build:** Meta, Zoho, or a composite `GET /sales/today`. RingCentral click-to-call is in the RingCentral section. Microsoft calendar is in the Microsoft calendar section. The screens compose the endpoints below. `GET /calls/summary` does not exist; count results from the call list.
 
 ---
 
@@ -77,7 +77,7 @@ A lead can be in more than one queue.
 |--------|--------|
 | Today | `GET /leads?queue=`, `GET /leads/:id`, `PATCH /leads/:id/stage`, `POST /leads/:id/notes`, `POST /leads/:id/assign` (admin), `GET /leads/queues/summary`, `GET /sales/meetings?from&to` for the sidebar |
 | Leads | `GET /leads`, `POST /leads/:id/assign` (admin), `GET /sales/assignment-state` |
-| Calls | `GET /calls`, `GET /calls/:id`. Log a finished call with `POST /calls`. There is no dial endpoint. |
+| Calls | `GET /calls`, `GET /calls/:id`. Log a finished call with `POST /calls`. Dial with `POST /leads/:id/calls/start` when RingCentral is enabled. |
 | Calendar | `GET /sales/meetings?from&to`, `POST`, `PATCH`, `DELETE` |
 | Salespeople | `GET /salespeople`, `GET /salespeople/:id` (admin) |
 | Sales account detail | `GET /users/sales/:id` instead of scanning `GET /users/sales` |
@@ -253,7 +253,7 @@ Use this for the Leads banner (“Next lead goes to Bea Beta”). `nextOwnerId` 
 
 ## Calls
 
-There is no click-to-call. `recordingAvailable` stays `false` until a later sync stores a URL, and only when `result` is `Connected`.
+Click-to-call is `POST /leads/:id/calls/start`. It does not create the call row. The row appears after RingCentral posts the finished call. `recordingAvailable` is true only when `result` is `Connected` and `recordingUrl` is set.
 
 ### `GET /calls`
 
@@ -286,7 +286,7 @@ Paginated like leads (`body.data.data`, `body.data.meta`). Newest `when` first.
 
 ### `GET /calls/:id`
 
-Same visibility as the list. `data` adds `startedAt` (same instant as `when`), `endedAt` (`null` if still open), and `recordingUrl` (`null` today).
+Same visibility as the list. `data` adds `startedAt` (same instant as `when`), `endedAt` (`null` if still open), and `recordingUrl`. `recordingUrl` is RingCentral’s media address. A browser audio tag cannot play it, because RingCentral requires its own access token. Show that a recording exists when `recordingAvailable` is true. Do not put `recordingUrl` in an `<audio>` element.
 
 ### `POST /calls`
 
@@ -357,6 +357,55 @@ Auth: admin or the meeting owner. Message `"Meeting updated"`. Partial body: `ti
 Auth: admin or the meeting owner. Message `"Meeting deleted"`. `data` is `{ "id": "uuid" }`. The row is soft-deleted. A linked lead gets `Meeting removed: {title}.` Deleting again is `404`.
 
 A saved meeting, a follow-up date on a note, and a change to `nextStepAt` are written to Microsoft by the API. The portal does not call Graph.
+
+---
+
+## RingCentral
+
+`GET /integrations/status` includes `ringcentral` for every admin and sales user. It is not a per-user connection.
+
+```json
+{ "enabled": false, "configured": false }
+```
+
+Show **Call** on a lead only when `enabled` is true and the lead has a phone. One company number rings first. The API then dials the lead. There is no browser login.
+
+### `POST /leads/:id/calls/start`
+
+Auth: admin, or the sales user who owns the lead. No body. Message `"Call started"` when dialing begins, or `"RingCentral is not configured"` when it does not.
+
+```json
+{ "started": true, "callId": "255", "sessionId": "255", "status": "started" }
+```
+
+`callId` is the RingOut session. Do not insert a call from it.
+
+| Status | `data` or `code` | What to show |
+| --- | --- | --- |
+| 200 | `started: false`, `reason: "ringcentral_not_configured"` | Calling is off. Hide the button. |
+| 200 | `started: true` | “Your phone is ringing. Answer it and the lead will be connected.” |
+| 403 | | This salesperson does not own the lead. |
+| 404 | | Unknown lead. |
+| 422 | `VALIDATION_ERROR`, field `phone` | This lead has no phone number. |
+| 502 | `RINGCENTRAL_UNAVAILABLE` | “RingCentral did not start the call.” |
+
+After a started call, keep showing the existing calls. Reload `GET /calls` and the lead after the person hangs up. The new row has direction, result, and duration. A second press starts another call. The same finished call delivered twice does not create a second row.
+
+`POST /calls` still only logs a call. It never dials.
+
+### Prompt to paste in the admin portal
+
+```text
+Add RingCentral click-to-call to the Senoria Admin sales portal. Use the RingCentral section of docs/SALES_WORKSPACE_FRONTEND_INTEGRATION.md. Do not call RingCentral from the browser.
+
+On lead detail, call GET /api/v1/integrations/status. Show a Call button only when data.ringcentral.enabled is true and the lead has a phone. The button sends POST /api/v1/leads/:id/calls/start with the signed-in user's bearer token and no body.
+
+If data.started is true, show: "Your phone is ringing. Answer it and the lead will be connected." Do not create a call row from callId. After the person hangs up, reload GET /api/v1/calls and the lead. The finished call arrives from the API.
+
+If data.started is false and reason is ringcentral_not_configured, hide the button. Show the API message for 403, 404, 422, and 502 RINGCENTRAL_UNAVAILABLE.
+
+Leave POST /api/v1/calls as the manual log. It does not dial. On call detail, show that a recording exists when recordingAvailable is true. Do not play recordingUrl in an audio element.
+```
 
 ---
 
