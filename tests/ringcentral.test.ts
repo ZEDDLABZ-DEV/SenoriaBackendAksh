@@ -537,7 +537,7 @@ describe("ringcentral", () => {
     expect(httpCalls.some((call) => call.url.includes("/call-log"))).toBe(false);
 
     const finished = await postWebhook({
-      event: "/restapi/v1.0/account/111/extension/222/telephony/sessions",
+      event: "/restapi/v1.0/account/111/telephony/sessions",
       timestamp: "2026-11-19T20:18:12.000Z",
       body: {
         telephonySessionId: "s-connected-1",
@@ -565,7 +565,13 @@ describe("ringcentral", () => {
       durationSeconds: 252,
       recordingAvailable: true,
     });
-    expect(httpCalls.some((call) => call.url.includes("/call-log?telephonySessionId=s-connected-1"))).toBe(true);
+    const accountCallLog = httpCalls.find((call) => call.url.includes("/call-log?telephonySessionId=s-connected-1"));
+    expect(accountCallLog?.method).toBe("GET");
+    expect(accountCallLog?.url).toBe(
+      "https://platform.devtest.ringcentral.com/restapi/v1.0/account/111/call-log?telephonySessionId=s-connected-1&view=Detailed",
+    );
+    expect(accountCallLog?.headers.Authorization).toBe("Bearer rc-access-token");
+    expect(httpCalls.some((call) => call.url.includes("/extension/") && call.url.includes("/call-log"))).toBe(false);
 
     callLogRecords = [];
     const early = await postWebhook({
@@ -616,7 +622,78 @@ describe("ringcentral", () => {
     expect(filled.body.results[0]).toMatchObject({ callId: early.body.results[0].callId, created: false });
     const updated = await prisma.salesCall.findUnique({ where: { id: early.body.results[0].callId } });
     expect(updated?.durationSeconds).toBe(252);
+    expect(updated?.recordingUrl).toBe("https://media.example.test/recording/rec-connected-1?from=metadata");
+    expect(
+      httpCalls.find((call) => call.url.includes("/call-log?telephonySessionId=s-early"))?.url,
+    ).toBe(
+      "https://platform.devtest.ringcentral.com/restapi/v1.0/account/111/call-log?telephonySessionId=s-early&view=Detailed",
+    );
+    expect(await prisma.salesCall.count({ where: { externalId: "s-early" } })).toBe(1);
     expect(await prisma.leadTimelineEvent.count({ where: { leadId: lead.body.data.id, kind: "Call" } })).toBe(2);
+
+    callLogRecords = [];
+    const recordedEarly = await postWebhook({
+      event: "/restapi/v1.0/account/111/telephony/sessions",
+      timestamp: "2026-11-19T22:00:00.000Z",
+      body: {
+        telephonySessionId: "s-recorded-early",
+        eventTime: "2026-11-19T22:00:00.000Z",
+        parties: [
+          {
+            direction: "Outbound",
+            to: { phoneNumber: "+14165550142" },
+            from: { phoneNumber: "+14165550100" },
+            status: { code: "Disconnected" },
+            recordings: [{ id: "rec-early", active: false }],
+          },
+        ],
+      },
+    });
+    const recordedRow = await prisma.salesCall.findUnique({ where: { id: recordedEarly.body.results[0].callId } });
+    expect(recordedRow).toMatchObject({
+      durationSeconds: null,
+      recordingUrl: "https://media.example.test/recording/rec-early?from=metadata",
+    });
+    const recordingFetches = () => httpCalls.filter((call) => call.url.includes("/recording/rec-early")).length;
+    const beforeDuration = recordingFetches();
+    callLogRecords = [
+      {
+        ...connected.body,
+        telephonySessionId: "s-recorded-early",
+        sessionId: "s-recorded-early",
+        id: "s-recorded-early",
+        recording: { id: "rec-early", contentUri: "https://media.example.test/recording/rec-early/content" },
+      },
+    ];
+    const durationFilled = await postWebhook({
+      event: "/restapi/v1.0/account/111/telephony/sessions",
+      timestamp: "2026-11-19T22:00:05.000Z",
+      body: {
+        telephonySessionId: "s-recorded-early",
+        eventTime: "2026-11-19T22:00:05.000Z",
+        parties: [
+          {
+            direction: "Outbound",
+            to: { phoneNumber: "+14165550142" },
+            from: { phoneNumber: "+14165550100" },
+            status: { code: "Disconnected" },
+            recordings: [{ id: "rec-early", active: false }],
+          },
+        ],
+      },
+    });
+    expect(durationFilled.body.results[0]).toMatchObject({
+      callId: recordedEarly.body.results[0].callId,
+      created: false,
+    });
+    const withDuration = await prisma.salesCall.findUnique({ where: { id: recordedEarly.body.results[0].callId } });
+    expect(withDuration).toMatchObject({
+      durationSeconds: 252,
+      recordingUrl: "https://media.example.test/recording/rec-early?from=metadata",
+    });
+    expect(recordingFetches()).toBe(beforeDuration);
+    expect(await prisma.salesCall.count({ where: { externalId: "s-recorded-early" } })).toBe(1);
+    expect(await prisma.leadTimelineEvent.count({ where: { leadId: lead.body.data.id, kind: "Call" } })).toBe(3);
   });
 
   it("still logs a manual call without dialing", async () => {

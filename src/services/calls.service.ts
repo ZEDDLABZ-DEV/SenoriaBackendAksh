@@ -231,7 +231,7 @@ function durationLabel(seconds: number | null): string | null {
 
 /**
  * Logs one RingCentral call-log record. Manual POST /calls does not use this.
- * A repeated external id updates a missing recording URL and does not add another timeline row.
+ * A repeated external id fills a missing duration or recording URL and does not add another timeline row.
  */
 export async function logRingCentralCall(input: {
   externalId: string;

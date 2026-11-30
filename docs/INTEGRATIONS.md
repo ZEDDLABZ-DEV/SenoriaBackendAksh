@@ -153,7 +153,7 @@ The access token is cached in memory until one minute before `expires_in`. It is
 
 `RINGCENTRAL_SERVER_URL` is an https origin, `https://platform.ringcentral.com` or `https://platform.devtest.ringcentral.com`. A user, password, query, or path on that URL is rejected and RingCentral is not called.
 
-`RINGCENTRAL_ACCOUNT_ID` and `RINGCENTRAL_EXTENSION_ID` are the RingOut path. `~` means the account or extension that owns the JWT. `RINGCENTRAL_FROM_NUMBER` is the number RingOut calls first (the desk or mobile that should ring). A 10-digit number is sent as `+1`. A number that already starts with `+` keeps its country code.
+`RINGCENTRAL_ACCOUNT_ID` is the account path for RingOut, the account call log, and recording metadata. `RINGCENTRAL_EXTENSION_ID` is only the RingOut path. `~` means the account or extension that owns the JWT. `RINGCENTRAL_FROM_NUMBER` is the number RingOut calls first (the desk or mobile that should ring). A 10-digit number is sent as `+1`. A number that already starts with `+` keeps its country code.
 
 `RINGCENTRAL_WEBHOOK_VERIFICATION_TOKEN` does not affect `configured`. Set it to the subscription's verification token. Production rejects the webhook when it is empty.
 
@@ -201,7 +201,11 @@ Public URL, no access token:
 
 `POST /api/v1/webhooks/ringcentral/calls`
 
-In RingCentral, create a webhook subscription whose event filter is `/restapi/v1.0/account/~/extension/~/telephony/sessions`. Deliver notifications to the URL above. RingCentral does not offer a call-log event filter. An in-progress session event is acknowledged and not stored. A finished party (`Disconnected`, `Gone`, or `Voicemail`) loads the detailed call log for that `telephonySessionId` and stores that record. When the call log is not indexed yet, the session party is stored, and a later delivery can fill a missing duration and recording URL. A direct call-log body is still accepted.
+In RingCentral, create one webhook subscription whose event filter is `/restapi/v1.0/account/~/telephony/sessions`. That filter covers every extension on the account. Deliver notifications to the URL above. RingCentral does not offer a call-log event filter. An event path that contains `/telephony/sessions`, including this account-wide path, is a telephony session. An in-progress session event is acknowledged and not stored. A finished party (`Disconnected`, `Gone`, or `Voicemail`) loads the detailed call log for that `telephonySessionId` from the account, not from the JWT extension:
+
+`GET /restapi/v1.0/account/{accountId}/call-log?telephonySessionId={id}&view=Detailed`
+
+That record is stored. When the request fails or returns no records, the session party is stored. A later delivery of the same `telephonySessionId` can fill a missing duration and recording URL. It does not add a second call or timeline row. A direct call-log body is still accepted and does not call the account call log.
 
 #### Handshake
 
@@ -236,7 +240,7 @@ The webhook body is not the success envelope:
 }
 ```
 
-Idempotency uses `externalSource=ringcentral` and `externalId`. The id is `telephonySessionId`, then `sessionId`, then the call-log `id`. A second delivery of the same id does not create another call and does not append another timeline row. `created` is false and `callId` is the existing row. If that row already has a recording URL, RingCentral is not called. If the first row had no recording URL and a later delivery has one, that URL is stored.
+Idempotency uses `externalSource=ringcentral` and `externalId`. The id is `telephonySessionId`, then `sessionId`, then the call-log `id`. A second delivery of the same id does not create another call and does not append another timeline row. `created` is false and `callId` is the existing row. If that row already has a recording URL and a duration, recording metadata is not requested again. A later delivery fills a missing recording URL, and it fills a missing duration, without adding a second timeline row.
 
 The other party's number is the outbound `to` number, or the inbound `from` number. It is matched to a lead by digits. A number with 10 or more digits matches the last 10, so `+1 416-555-0142` matches a lead stored as `416-555-0142`. If several leads match, the most recently updated one is used. If none match, `leadId` is null. That row is visible to every salesperson, the same rule as a manual call with no lead. The name is the lead's name, otherwise the party name on the record, otherwise `Unknown caller`. The owner is the lead's owner, or null when unmatched.
 
@@ -582,7 +586,7 @@ Meta, RingCentral, and Zoho webhooks are public. This API does not rate-limit th
 A repeated delivery is safe because the external id is stored:
 
 - A Meta `leadgen_id` that is already stored returns the existing lead. Graph is not called again.
-- A RingCentral session id that is already stored does not create another call or timeline row. RingCentral is not called when that row already has a recording URL. A later delivery can still fill a missing URL.
+- A RingCentral session id that is already stored does not create another call or timeline row. Recording metadata is not requested when that row already has a recording URL and a duration. A later delivery can still fill a missing duration or recording URL.
 - There is no timestamp window. A captured request with a valid Meta signature or RingCentral verification token can be posted again. The second delivery does not create a second row.
 - A Zoho lead id that is already stored updates that lead and does not create another one. A second identical body does not add another timeline row. Zoho is not called when the body already includes the lead fields.
 - Outlook has no inbound webhook. Pushing the same meeting again updates the stored event. The Graph create sends the Senoria meeting id as `transactionId`. Pushing the same note again updates the stored CRM note.
@@ -633,7 +637,7 @@ Required:
 
 `RINGCENTRAL_WEBHOOK_VERIFICATION_TOKEN` does not affect `configured`. Set it to the subscription verification token. Production rejects the call-log webhook when it is empty.
 
-Create the telephony session subscription to `POST /api/v1/webhooks/ringcentral/calls`. The event filter is `/restapi/v1.0/account/~/extension/~/telephony/sessions`. The `Validation-Token` handshake answers while the flag is still false, after the verification check.
+Create one telephony session subscription to `POST /api/v1/webhooks/ringcentral/calls`. The event filter is `/restapi/v1.0/account/~/telephony/sessions`. The `Validation-Token` handshake answers while the flag is still false, after the verification check.
 
 ### Zoho notes — then set `ZOHO_ENABLED=true`
 

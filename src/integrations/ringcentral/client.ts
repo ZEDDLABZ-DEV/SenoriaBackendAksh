@@ -60,7 +60,7 @@ export async function ringOut(to: string): Promise<RingOutSession> {
   return { id, sessionId: readSessionId(record.sessionId) ?? id };
 }
 
-/** Detailed call log for one telephony session. Empty when RingCentral has not indexed it yet. */
+/** Detailed account call log for one telephony session. Empty when RingCentral has not indexed it yet. */
 export async function fetchCallLogRecords(telephonySessionId: string): Promise<unknown[]> {
   if (!/^[A-Za-z0-9~_.-]+$/.test(telephonySessionId)) {
     return [];
@@ -70,10 +70,9 @@ export async function fetchCallLogRecords(telephonySessionId: string): Promise<u
     const creds = integrationCredentialValues("ringcentral");
     const origin = ringCentralOrigin(creds.RINGCENTRAL_SERVER_URL);
     const accountId = ringCentralPathSegment(creds.RINGCENTRAL_ACCOUNT_ID);
-    const extensionId = ringCentralPathSegment(creds.RINGCENTRAL_EXTENSION_ID);
     const query = new URLSearchParams({ telephonySessionId, view: "Detailed" });
     const response = await ringCentralHttp(
-      `${origin}/restapi/v1.0/account/${accountId}/extension/${extensionId}/call-log?${query.toString()}`,
+      `${origin}/restapi/v1.0/account/${accountId}/call-log?${query.toString()}`,
       {
         method: "GET",
         headers: {

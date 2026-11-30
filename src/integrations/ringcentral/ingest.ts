@@ -64,9 +64,9 @@ async function callLogReads(payload: unknown): Promise<CallLogRead[]> {
 async function storeCallLog(call: ParsedCallLog): Promise<RingCentralIngestResult> {
   const existing = await prisma.salesCall.findFirst({
     where: { externalSource: "ringcentral", externalId: call.externalId },
-    select: { id: true, leadId: true, recordingUrl: true },
+    select: { id: true, leadId: true, recordingUrl: true, durationSeconds: true },
   });
-  if (existing?.recordingUrl) {
+  if (existing?.recordingUrl && existing.durationSeconds !== null) {
     logIntegration("succeeded", {
       integration: "ringcentral",
       externalId: call.externalId,
@@ -76,7 +76,9 @@ async function storeCallLog(call: ParsedCallLog): Promise<RingCentralIngestResul
     return { externalId: call.externalId, callId: existing.id, leadId: existing.leadId, created: false };
   }
   const lead = await matchLeadByPhone(call.phone);
-  const recording = await recordingFor(call);
+  const recording = existing?.recordingUrl
+    ? { url: existing.recordingUrl, syncError: null }
+    : await recordingFor(call);
   const stored = await logRingCentralCall({
     externalId: call.externalId,
     leadId: lead?.id ?? null,
