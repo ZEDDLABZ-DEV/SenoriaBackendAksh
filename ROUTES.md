@@ -106,7 +106,8 @@ All of these require an access token whose account role is ADMIN.
 | DELETE | `/services/{id}` | added. Refused while an appointment uses it. |
 | GET | `/admin/reports/visits` | added. Visit report. Query: `period` (`daily`, `weekly`, `monthly`, `custom`), `date`, `from`, `to`, `caregiverId`, `clientId`, `status` (`completed`, `pending`, `missed`, `cancelled`, `all`), `page`, `pageSize`. |
 | GET | `/admin/reports/visits/export.pdf` | added. Same filters as the visit report. Returns `application/pdf`. |
-| POST | `/admin/reports/visits/{dailyVisitId}/hours` | added. Appends an admin hour correction for one completed day. Body: `adjustedHours`, `reason`. |
+| POST | `/admin/reports/visits/{dailyVisitId}/hours` | added. Appends an admin hour correction for one completed day. Body: `adjustedHours`, `reason`. Does not change check-in or completion times. |
+| POST | `/admin/reports/visits/{dailyVisitId}/times` | added. Corrects one completed day's scheduled window, check-in, and completion time. Body: `reason`, plus `scheduledStartTime` and `scheduledEndTime` together (`HH:mm`), and/or `checkInAt` and `completedAt` (ISO timestamps, either may be sent alone). Writes the day on the visit, so the caregiver appointment, admin appointment, and schedule show the new times. Other days of a multi-day visit keep their own window. An existing hour correction still wins for `hoursUsed`. |
 
 ## Integrations
 
@@ -152,6 +153,6 @@ Booking rules shared by `POST/PUT /appointments` and `/visit-series`:
 - A visit outside the caregiver's availability or during time off is **409** `SCHEDULE_WARNING` with `warnings` (`outside_hours` or `time_off`). Resend with `acknowledgeWarnings: true` to book anyway.
 - Editing one visit of a series through `PUT /appointments/{id}` marks it as an exception. Deleting one through `DELETE /appointments/{id}` excludes that date and time slot from the series.
 
-Item completion stays on `POST /care-plans/{carePlanId}/completions/toggle`. There is no second completion route. The hour correction does not change `checkInAt` or `checkOutAt`.
+Item completion stays on `POST /care-plans/{carePlanId}/completions/toggle`. There is no second completion route. The hour correction does not change `checkInAt` or `checkOutAt`. The times correction does: it updates that day's scheduled window, check-in, and completion time, and those values are what appointments and the schedule return.
 
 Coverage offers are caregiver to caregiver. The visit stays with the requester until `POST /appointment-coverage/{id}/accept`. Acceptance is refused when it would overlap another visit. Time off and working hours do not block it. Check-in, completion, cancellation, withdrawal, and an admin change or delete close the offer and update the other caregivers' notifications. Accepting a series visit marks that visit as an exception.

@@ -58,6 +58,7 @@ export async function resetDatabase(): Promise<void> {
       leads,
       sales_round_robin_state,
       visit_hour_adjustments,
+      visit_time_adjustments,
       notifications,
       notification_devices,
       appointment_releases,

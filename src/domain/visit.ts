@@ -1,9 +1,13 @@
+import { clockDurationMinutes, formatClock } from "../lib/dates";
+
 export interface VisitRow {
   serviceDate: string;
   dailyVisitStatus: string;
   completed: boolean;
   checkInAt: Date | null;
   checkOutAt: Date | null;
+  scheduledStartTime?: string | null;
+  scheduledEndTime?: string | null;
 }
 
 export interface AppointmentStateInput {
@@ -21,12 +25,48 @@ export interface VisitPresentation {
   checkInTime: string | null;
   checkOutTime: string | null;
   cancellationReason: string | null;
+  scheduledStartTime: string | null;
+  scheduledEndTime: string | null;
+}
+
+export function effectiveSchedule(
+  appointment: { startTime: string; endTime: string; durationMinutes: number },
+  visit: { scheduledStartTime?: string | null; scheduledEndTime?: string | null } | null | undefined,
+): { startTime: string; endTime: string; durationMinutes: number } {
+  if (visit?.scheduledStartTime && visit.scheduledEndTime) {
+    const durationMinutes = clockDurationMinutes(visit.scheduledStartTime, visit.scheduledEndTime);
+    if (durationMinutes !== null) {
+      return {
+        startTime: formatClock(visit.scheduledStartTime),
+        endTime: formatClock(visit.scheduledEndTime),
+        durationMinutes,
+      };
+    }
+  }
+  return {
+    startTime: formatClock(appointment.startTime),
+    endTime: formatClock(appointment.endTime),
+    durationMinutes: appointment.durationMinutes,
+  };
 }
 
 const BLOCKED_DAILY = new Set(["cancelled", "canceled", "missed"]);
 
 function timestamp(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
+}
+
+function scheduledOf(row: VisitRow | undefined): {
+  scheduledStartTime: string | null;
+  scheduledEndTime: string | null;
+} {
+  if (row?.scheduledStartTime && row.scheduledEndTime) {
+    return {
+      scheduledStartTime: formatClock(row.scheduledStartTime),
+      scheduledEndTime: formatClock(row.scheduledEndTime),
+    };
+  }
+  return { scheduledStartTime: null, scheduledEndTime: null };
 }
 
 function findVisit(visits: VisitRow[], date: string): VisitRow | undefined {
@@ -55,6 +95,7 @@ export function presentVisit(
       checkInTime: timestamp(row?.checkInAt),
       checkOutTime: timestamp(row?.checkOutAt),
       cancellationReason: appointment.cancellationReason,
+      ...scheduledOf(row),
     };
   }
 
@@ -66,6 +107,7 @@ export function presentVisit(
       checkInTime: null,
       checkOutTime: null,
       cancellationReason: null,
+      ...scheduledOf(undefined),
     };
   }
 
@@ -77,6 +119,7 @@ export function presentVisit(
       checkInTime: null,
       checkOutTime: null,
       cancellationReason: null,
+      ...scheduledOf(undefined),
     };
   }
 
@@ -93,6 +136,7 @@ export function presentVisit(
       checkInTime: timestamp(row?.checkInAt),
       checkOutTime: timestamp(row?.checkOutAt),
       cancellationReason: null,
+      ...scheduledOf(row),
     };
   }
 
@@ -105,6 +149,7 @@ export function presentVisit(
       checkInTime: timestamp(row?.checkInAt),
       checkOutTime: timestamp(row?.checkOutAt),
       cancellationReason: null,
+      ...scheduledOf(row),
     };
   }
 
@@ -118,6 +163,7 @@ export function presentVisit(
       checkInTime: null,
       checkOutTime: null,
       cancellationReason: null,
+      ...scheduledOf(undefined),
     };
   }
 
@@ -137,5 +183,6 @@ export function presentVisit(
     checkInTime: timestamp(row.checkInAt),
     checkOutTime: timestamp(row.checkOutAt),
     cancellationReason: null,
+    ...scheduledOf(row),
   };
 }

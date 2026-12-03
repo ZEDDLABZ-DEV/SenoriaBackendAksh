@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { APPOINTMENT_TYPE_VALUES } from "../domain/enums";
 import { assertUuid } from "../domain/ids";
+import { effectiveSchedule } from "../domain/visit";
 import { clockMinutes, formatClock, formatDate, nullableDate, parseIsoDate } from "../lib/dates";
 import { notFound, validation } from "../lib/errors";
 import { prisma } from "../lib/prisma";
@@ -74,24 +75,38 @@ export async function listAppointmentsAdmin(query: PageQuery) {
   const total = await prisma.appointment.count({ where });
   const rows = await prisma.appointment.findMany({
     where,
-    include: { client: true, caregiver: true, services: { include: { service: true } } },
+    include: {
+      client: true,
+      caregiver: true,
+      services: { include: { service: true } },
+      dailyVisits: { select: { serviceDate: true, scheduledStartTime: true, scheduledEndTime: true } },
+    },
     orderBy: [{ scheduledDate: "asc" }, { startTime: "asc" }, { id: "asc" }],
     skip: (query.page - 1) * query.pageSize,
     take: query.pageSize,
   });
   return {
-    data: rows.map((row) => ({
-      id: row.id,
-      scheduledDate: row.scheduledDate ? `${formatDate(row.scheduledDate)}T00:00:00.000Z` : null,
-      startTime: formatClock(row.startTime),
-      endTime: formatClock(row.endTime),
-      clientName: `${row.client.firstName} ${row.client.lastName}`.trim(),
-      caregiverId: row.caregiverId,
-      caregiverName: `${row.caregiver.firstName} ${row.caregiver.lastName}`.trim(),
-      status: row.appointmentStatus,
-      type: row.appointmentType,
-      services: listedServices(row.services),
-    })),
+    data: rows.map((row) => {
+      const start = nullableDate(row.scheduledDate);
+      const end = nullableDate(row.endDate) ?? start;
+      const day =
+        start && end && start === end
+          ? row.dailyVisits.find((visit) => formatDate(visit.serviceDate) === start)
+          : undefined;
+      const schedule = effectiveSchedule(row, day);
+      return {
+        id: row.id,
+        scheduledDate: row.scheduledDate ? `${formatDate(row.scheduledDate)}T00:00:00.000Z` : null,
+        startTime: schedule.startTime,
+        endTime: schedule.endTime,
+        clientName: `${row.client.firstName} ${row.client.lastName}`.trim(),
+        caregiverId: row.caregiverId,
+        caregiverName: `${row.caregiver.firstName} ${row.caregiver.lastName}`.trim(),
+        status: row.appointmentStatus,
+        type: row.appointmentType,
+        services: listedServices(row.services),
+      };
+    }),
     meta: pageMeta(query.page, query.pageSize, total),
   };
 }

@@ -146,6 +146,7 @@ describe("visit reports", () => {
       dailyVisitId: visit.id,
       status: "completed",
       canAdjustHours: true,
+      canAdjustTimes: true,
       scheduledStartTime: "09:00",
       scheduledEndTime: "10:30",
       scheduledHours: 1.5,
@@ -184,6 +185,7 @@ describe("visit reports", () => {
     expect(pending.body.data.data).toHaveLength(1);
     expect(pending.body.data.data[0].status).toBe("pending");
     expect(pending.body.data.data[0].canAdjustHours).toBe(false);
+    expect(pending.body.data.data[0].canAdjustTimes).toBe(false);
     expect(pending.body.data.summary.completedDays).toBe(1);
 
     const missed = await request(app)
@@ -350,5 +352,328 @@ describe("visit reports", () => {
       .set(auth(session.body.data.accessToken as string))
       .send({ adjustedHours: 1, reason: "No" });
     expect(deniedHours.status).toBe(403);
+
+    const deniedTimes = await request(app)
+      .post("/api/v1/admin/reports/visits/00000000-0000-4000-8000-000000000099/times")
+      .set(auth(session.body.data.accessToken as string))
+      .send({ checkInAt: "2026-10-19T16:00:00.000Z", reason: "No" });
+    expect(deniedTimes.status).toBe(403);
+  });
+
+  it("corrects one completed day's times and shows them on appointments", async () => {
+    const { admin, token } = await adminToken();
+    const caregiver = await createUser({
+      email: "caregiver@example.com",
+      firstName: "Alex",
+      lastName: "Rivera",
+    });
+    const client = await createClientFor(caregiver.id, { firstName: "Margaret", lastName: "Chen" });
+    const plan = await createPlan(client.id);
+    const appointment = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: plan.id,
+      scheduledDate: "2026-10-19",
+      description: "Morning personal care",
+    });
+    const visit = await prisma.appointmentDailyVisit.create({
+      data: {
+        id: randomUUID(),
+        appointmentId: appointment.id,
+        serviceDate: new Date("2026-10-19T00:00:00.000Z"),
+        dailyVisitStatus: "completed",
+        completed: true,
+        active: false,
+        checkInAt: new Date("2026-10-19T16:05:00.000Z"),
+        checkOutAt: new Date("2026-10-19T20:00:00.000Z"),
+      },
+    });
+    await prisma.carePlanCheckIn.create({
+      data: {
+        id: randomUUID(),
+        carePlanId: plan.id,
+        appointmentId: appointment.id,
+        caregiverId: caregiver.id,
+        checkedInAt: new Date("2026-10-19T16:05:00.000Z"),
+        serviceDate: new Date("2026-10-19T00:00:00.000Z"),
+      },
+    });
+    const span = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: plan.id,
+      scheduledDate: "2026-10-18",
+      endDate: "2026-10-19",
+      description: "Two day visit",
+    });
+    const firstDay = await prisma.appointmentDailyVisit.create({
+      data: {
+        id: randomUUID(),
+        appointmentId: span.id,
+        serviceDate: new Date("2026-10-18T00:00:00.000Z"),
+        dailyVisitStatus: "completed",
+        completed: true,
+        active: false,
+        checkInAt: new Date("2026-10-18T16:00:00.000Z"),
+        checkOutAt: new Date("2026-10-18T17:00:00.000Z"),
+      },
+    });
+    await prisma.appointmentDailyVisit.create({
+      data: {
+        id: randomUUID(),
+        appointmentId: span.id,
+        serviceDate: new Date("2026-10-19T00:00:00.000Z"),
+        dailyVisitStatus: "completed",
+        completed: true,
+        active: false,
+        checkInAt: new Date("2026-10-19T17:00:00.000Z"),
+        checkOutAt: new Date("2026-10-19T18:00:00.000Z"),
+      },
+    });
+    const pendingAppointment = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: plan.id,
+      scheduledDate: "2026-10-19",
+      description: "Afternoon check",
+    });
+    const pendingVisit = await prisma.appointmentDailyVisit.create({
+      data: {
+        id: randomUUID(),
+        appointmentId: pendingAppointment.id,
+        serviceDate: new Date("2026-10-19T00:00:00.000Z"),
+        dailyVisitStatus: "pending",
+        completed: false,
+        active: true,
+        checkInAt: new Date("2026-10-19T22:00:00.000Z"),
+      },
+    });
+
+    const corrected = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/times`)
+      .set(auth(token))
+      .send({
+        scheduledStartTime: "08:00",
+        scheduledEndTime: "12:00",
+        checkInAt: "2026-10-19T15:00:00.000Z",
+        completedAt: "2026-10-19T19:00:00.000Z",
+        reason: "Family confirmed the earlier start",
+      });
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.message).toBe("Times corrected");
+    expect(corrected.body.data).toMatchObject({
+      dailyVisitId: visit.id,
+      canAdjustTimes: true,
+      scheduledStartTime: "08:00",
+      scheduledEndTime: "12:00",
+      scheduledHours: 4,
+      checkInAt: "2026-10-19T15:00:00.000Z",
+      completedAt: "2026-10-19T19:00:00.000Z",
+      originalHours: 4,
+      adjustedHours: null,
+      hoursUsed: 4,
+      arrival: { status: "on_time", minutesLate: 0, minutesEarly: 0 },
+    });
+    expect(corrected.body.data.timeAdjustments).toHaveLength(1);
+    expect(corrected.body.data.timeAdjustments[0]).toMatchObject({
+      reason: "Family confirmed the earlier start",
+      previousScheduledStartTime: "09:00",
+      previousScheduledEndTime: "10:30",
+      scheduledStartTime: "08:00",
+      scheduledEndTime: "12:00",
+      previousCheckInAt: "2026-10-19T16:05:00.000Z",
+      previousCompletedAt: "2026-10-19T20:00:00.000Z",
+      checkInAt: "2026-10-19T15:00:00.000Z",
+      completedAt: "2026-10-19T19:00:00.000Z",
+      admin: { id: admin.id, firstName: "Ada", lastName: "Admin" },
+    });
+
+    const storedAppointment = await prisma.appointment.findUniqueOrThrow({ where: { id: appointment.id } });
+    expect(storedAppointment.startTime).toBe("09:00");
+    expect(storedAppointment.endTime).toBe("10:30");
+    expect(storedAppointment.durationMinutes).toBe(90);
+    const storedVisit = await prisma.appointmentDailyVisit.findUniqueOrThrow({ where: { id: visit.id } });
+    expect(storedVisit.scheduledStartTime).toBe("08:00");
+    expect(storedVisit.scheduledEndTime).toBe("12:00");
+    expect(storedVisit.checkInAt?.toISOString()).toBe("2026-10-19T15:00:00.000Z");
+    expect(storedVisit.checkOutAt?.toISOString()).toBe("2026-10-19T19:00:00.000Z");
+    const checkIn = await prisma.carePlanCheckIn.findFirstOrThrow({ where: { appointmentId: appointment.id } });
+    expect(checkIn.checkedInAt.toISOString()).toBe("2026-10-19T15:00:00.000Z");
+
+    const detail = await request(app).get(`/api/v1/appointments/${appointment.id}`).set(auth(token));
+    expect(detail.status).toBe(200);
+    expect(detail.body.data).toMatchObject({
+      startTime: "08:00",
+      endTime: "12:00",
+      duration: 240,
+      checkInTime: "2026-10-19T15:00:00.000Z",
+      checkOutTime: "2026-10-19T19:00:00.000Z",
+    });
+    const caregiverSession = await login(app, caregiver.email);
+    const caregiverDetail = await request(app)
+      .get(`/api/v1/appointments/${appointment.id}`)
+      .set(auth(caregiverSession.body.data.accessToken as string));
+    expect(caregiverDetail.status).toBe(200);
+    expect(caregiverDetail.body.data).toMatchObject({
+      startTime: "08:00",
+      endTime: "12:00",
+      duration: 240,
+      checkInTime: "2026-10-19T15:00:00.000Z",
+      checkOutTime: "2026-10-19T19:00:00.000Z",
+    });
+
+    const list = await request(app).get("/api/v1/appointments").set(auth(token));
+    const listed = list.body.data.data.find((row: { id: string }) => row.id === appointment.id);
+    const listedSpan = list.body.data.data.find((row: { id: string }) => row.id === span.id);
+    expect(listed).toMatchObject({ startTime: "08:00", endTime: "12:00" });
+    expect(listedSpan).toMatchObject({ startTime: "09:00", endTime: "10:30" });
+
+    const schedule = await request(app)
+      .get("/api/v1/schedule")
+      .query({ from: "2026-10-18", to: "2026-10-19", caregiverIds: caregiver.id })
+      .set(auth(token));
+    const visitsOn = (date: string) =>
+      schedule.body.data.caregivers[0].days.find((day: { date: string }) => day.date === date).visits;
+    expect(visitsOn("2026-10-19").find((row: { appointmentId: string }) => row.appointmentId === appointment.id)).toMatchObject({
+      startTime: "08:00",
+      endTime: "12:00",
+      durationMinutes: 240,
+      checkInAt: "2026-10-19T15:00:00.000Z",
+      checkOutAt: "2026-10-19T19:00:00.000Z",
+    });
+
+    const earlierDay = await request(app)
+      .post(`/api/v1/admin/reports/visits/${firstDay.id}/times`)
+      .set(auth(token))
+      .send({
+        scheduledStartTime: "07:00",
+        scheduledEndTime: "08:00",
+        reason: "That morning started earlier",
+      });
+    expect(earlierDay.status).toBe(200);
+    expect(earlierDay.body.data).toMatchObject({
+      serviceDate: "2026-10-18",
+      scheduledStartTime: "07:00",
+      scheduledEndTime: "08:00",
+      scheduledHours: 1,
+      checkInAt: "2026-10-18T16:00:00.000Z",
+      completedAt: "2026-10-18T17:00:00.000Z",
+    });
+    const bothDays = await request(app)
+      .get("/api/v1/admin/reports/visits?period=custom&from=2026-10-18&to=2026-10-19&status=all")
+      .set(auth(token));
+    const spanRows = bothDays.body.data.data.filter((row: { appointmentId: string }) => row.appointmentId === span.id);
+    expect(spanRows.find((row: { serviceDate: string }) => row.serviceDate === "2026-10-18")).toMatchObject({
+      scheduledStartTime: "07:00",
+      scheduledEndTime: "08:00",
+    });
+    expect(spanRows.find((row: { serviceDate: string }) => row.serviceDate === "2026-10-19")).toMatchObject({
+      scheduledStartTime: "09:00",
+      scheduledEndTime: "10:30",
+      scheduledHours: 1.5,
+    });
+    const spanDetail = await request(app).get(`/api/v1/appointments/${span.id}`).set(auth(token));
+    expect(spanDetail.body.data).toMatchObject({
+      startTime: "09:00",
+      endTime: "10:30",
+      duration: 90,
+      checkInTime: "2026-10-19T17:00:00.000Z",
+      checkOutTime: "2026-10-19T18:00:00.000Z",
+    });
+    const afterSchedule = await request(app)
+      .get("/api/v1/schedule")
+      .query({ from: "2026-10-18", to: "2026-10-19", caregiverIds: caregiver.id })
+      .set(auth(token));
+    const scheduledOn = (date: string) =>
+      afterSchedule.body.data.caregivers[0].days.find((day: { date: string }) => day.date === date).visits;
+    expect(scheduledOn("2026-10-18").find((row: { appointmentId: string }) => row.appointmentId === span.id)).toMatchObject({
+      startTime: "07:00",
+      endTime: "08:00",
+      durationMinutes: 60,
+    });
+    expect(scheduledOn("2026-10-19").find((row: { appointmentId: string }) => row.appointmentId === span.id)).toMatchObject({
+      startTime: "09:00",
+      endTime: "10:30",
+      durationMinutes: 90,
+    });
+    const storedSpan = await prisma.appointment.findUniqueOrThrow({ where: { id: span.id } });
+    expect(storedSpan.startTime).toBe("09:00");
+    expect(storedSpan.endTime).toBe("10:30");
+
+    const hours = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/hours`)
+      .set(auth(token))
+      .send({ adjustedHours: 6.5, reason: "Bill the confirmed hours" });
+    expect(hours.status).toBe(200);
+    const later = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/times`)
+      .set(auth(token))
+      .send({ completedAt: "2026-10-19T20:00:00.000Z", reason: "Checkout was an hour later" });
+    expect(later.status).toBe(200);
+    expect(later.body.data).toMatchObject({
+      scheduledStartTime: "08:00",
+      scheduledEndTime: "12:00",
+      checkInAt: "2026-10-19T15:00:00.000Z",
+      completedAt: "2026-10-19T20:00:00.000Z",
+      originalHours: 5,
+      adjustedHours: 6.5,
+      hoursUsed: 6.5,
+    });
+    expect(later.body.data.timeAdjustments[0]).toMatchObject({
+      previousScheduledStartTime: null,
+      scheduledStartTime: null,
+      previousCheckInAt: "2026-10-19T15:00:00.000Z",
+      previousCompletedAt: "2026-10-19T19:00:00.000Z",
+      completedAt: "2026-10-19T20:00:00.000Z",
+    });
+
+    const blocked = await request(app)
+      .post(`/api/v1/admin/reports/visits/${pendingVisit.id}/times`)
+      .set(auth(token))
+      .send({ checkInAt: "2026-10-19T16:00:00.000Z", reason: "Not finished" });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.message).toBe("Times can be corrected only after the day is marked complete");
+
+    const missing = await request(app)
+      .post("/api/v1/admin/reports/visits/00000000-0000-4000-8000-000000000099/times")
+      .set(auth(token))
+      .send({ checkInAt: "2026-10-19T16:00:00.000Z", reason: "Missing visit" });
+    expect(missing.status).toBe(404);
+
+    const halfWindow = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/times`)
+      .set(auth(token))
+      .send({ scheduledStartTime: "08:00", reason: "Only the start" });
+    expect(halfWindow.status).toBe(422);
+    expect(halfWindow.body.errors.scheduledEndTime[0]).toBe(
+      "scheduledStartTime and scheduledEndTime must be sent together",
+    );
+
+    const backwards = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/times`)
+      .set(auth(token))
+      .send({ completedAt: "2026-10-19T14:00:00.000Z", reason: "Too early" });
+    expect(backwards.status).toBe(422);
+    expect(backwards.body.errors.completedAt[0]).toBe("completedAt must be at or after checkInAt");
+
+    const tooLong = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/times`)
+      .set(auth(token))
+      .send({ completedAt: "2026-10-20T15:01:00.000Z", reason: "More than a day" });
+    expect(tooLong.status).toBe(422);
+    expect(tooLong.body.errors.completedAt[0]).toBe("completedAt must be at most 24 hours after checkInAt");
+
+    const empty = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/times`)
+      .set(auth(token))
+      .send({ reason: "Nothing changed" });
+    expect(empty.status).toBe(422);
+    expect(empty.body.errors.body[0]).toBe("At least one time is required");
+
+    const logs = await prisma.auditLog.findMany({
+      where: { entityId: visit.id, action: "visit_times_adjusted" },
+    });
+    expect(logs).toHaveLength(2);
+    expect(logs.every((entry) => entry.actorUserId === admin.id)).toBe(true);
   });
 });

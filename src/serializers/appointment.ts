@@ -1,5 +1,5 @@
-import { formatClock, nullableDate } from "../lib/dates";
-import { presentVisit, type VisitRow } from "../domain/visit";
+import { nullableDate } from "../lib/dates";
+import { effectiveSchedule, presentVisit, type VisitRow } from "../domain/visit";
 import { serializeCarePlan } from "./carePlan";
 import { completionKey, type AppointmentGraph, type CompletionMap } from "./types";
 
@@ -46,15 +46,16 @@ export function serializeAppointment(
     visits,
     today,
   );
+  const schedule = effectiveSchedule(appointment, presentation);
 
   return {
     id: appointment.id,
     description: appointment.description,
     scheduledDate: nullableDate(appointment.scheduledDate),
     endDate: nullableDate(appointment.endDate),
-    startTime: formatClock(appointment.startTime),
-    endTime: formatClock(appointment.endTime),
-    duration: appointment.durationMinutes,
+    startTime: schedule.startTime,
+    endTime: schedule.endTime,
+    duration: schedule.durationMinutes,
     appointmentType: appointment.appointmentType,
     appointmentStatus: appointment.appointmentStatus,
     instructions: appointment.instructions,

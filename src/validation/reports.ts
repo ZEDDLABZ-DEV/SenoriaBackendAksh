@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { eachDate, isIsoDate, monthBounds, weekBounds } from "../lib/dates";
+import { clockMinutes, eachDate, isIsoDate, monthBounds, weekBounds } from "../lib/dates";
 import { validation } from "../lib/errors";
-import { parseWithSchema } from "./common";
+import { clockSchema, parseWithSchema } from "./common";
 
 const PERIODS = ["daily", "weekly", "monthly", "custom"] as const;
 const STATUSES = ["completed", "pending", "missed", "cancelled", "all"] as const;
@@ -146,4 +146,65 @@ export const hourAdjustmentSchema = z
 
 export function parseHourAdjustment(body: unknown): { adjustedHours: number; reason: string } {
   return parseWithSchema(hourAdjustmentSchema, body);
+}
+
+const isoInstantSchema = z
+  .string({ invalid_type_error: "must be an ISO-8601 datetime" })
+  .refine((value) => !Number.isNaN(Date.parse(value)), "must be an ISO-8601 datetime");
+
+const reasonSchema = z
+  .string({ required_error: "reason is required", invalid_type_error: "reason must be a string" })
+  .trim()
+  .min(1, "reason is required")
+  .max(500, "reason must be at most 500 characters");
+
+export const timeAdjustmentSchema = z
+  .object({
+    scheduledStartTime: clockSchema.optional(),
+    scheduledEndTime: clockSchema.optional(),
+    checkInAt: isoInstantSchema.optional(),
+    completedAt: isoInstantSchema.optional(),
+    reason: reasonSchema,
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const hasStart = value.scheduledStartTime !== undefined;
+    const hasEnd = value.scheduledEndTime !== undefined;
+    if (hasStart !== hasEnd) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [hasStart ? "scheduledEndTime" : "scheduledStartTime"],
+        message: "scheduledStartTime and scheduledEndTime must be sent together",
+      });
+    }
+    if (value.scheduledStartTime && value.scheduledEndTime) {
+      const start = clockMinutes(value.scheduledStartTime);
+      const end = clockMinutes(value.scheduledEndTime);
+      if (start !== null && end !== null && end <= start) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["scheduledEndTime"],
+          message: "scheduledEndTime must be after scheduledStartTime",
+        });
+      }
+    }
+    if (!hasStart && !hasEnd && value.checkInAt === undefined && value.completedAt === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["body"],
+        message: "At least one time is required",
+      });
+    }
+  });
+
+export interface TimeAdjustmentInput {
+  scheduledStartTime?: string;
+  scheduledEndTime?: string;
+  checkInAt?: string;
+  completedAt?: string;
+  reason: string;
+}
+
+export function parseTimeAdjustment(body: unknown): TimeAdjustmentInput {
+  return parseWithSchema(timeAdjustmentSchema, body);
 }

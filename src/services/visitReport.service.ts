@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { clockMinutes, eachDate, formatClock, formatDate, hoursBetween, nullableDate, parseIsoDate } from "../lib/dates";
+import { effectiveSchedule } from "../domain/visit";
 import { now } from "../lib/clock";
 import { conflict, notFound, validation } from "../lib/errors";
 import { prisma } from "../lib/prisma";
 import { zonedDateTimeToUtc } from "../lib/timezone";
 import { assertUuid } from "../domain/ids";
 import { pageMeta } from "../validation/common";
-import type { ReportFilters } from "../validation/reports";
+import type { ReportFilters, TimeAdjustmentInput } from "../validation/reports";
 
 const MAX_REPORT_DAYS = 2000;
 const personSelect = { id: true, firstName: true, lastName: true } as const;
@@ -43,6 +44,21 @@ export interface ReportAdjustment {
   admin: ReportPerson;
 }
 
+export interface ReportTimeAdjustment {
+  id: string;
+  reason: string;
+  createdAt: string;
+  admin: ReportPerson;
+  previousScheduledStartTime: string | null;
+  previousScheduledEndTime: string | null;
+  scheduledStartTime: string | null;
+  scheduledEndTime: string | null;
+  previousCheckInAt: string | null;
+  previousCompletedAt: string | null;
+  checkInAt: string | null;
+  completedAt: string | null;
+}
+
 export interface ReportArrival {
   status: "on_time" | "late" | "no_check_in";
   scheduledStart: string | null;
@@ -58,6 +74,7 @@ export interface ReportDay {
   serviceDate: string;
   status: ReportDayStatus;
   canAdjustHours: boolean;
+  canAdjustTimes: boolean;
   caregiver: ReportPerson;
   client: ReportPerson;
   carePlan: { id: string; name: string } | null;
@@ -80,6 +97,7 @@ export interface ReportDay {
   };
   items: ReportChecklistItem[];
   adjustments: ReportAdjustment[];
+  timeAdjustments: ReportTimeAdjustment[];
   locationStreet: string;
   locationCity: string;
   locationState: string;
@@ -130,12 +148,28 @@ interface StoredVisit {
   dailyVisitStatus: string;
   checkInAt: Date | null;
   checkOutAt: Date | null;
+  scheduledStartTime: string | null;
+  scheduledEndTime: string | null;
   hourAdjustments: Array<{
     id: string;
     adjustedHours: Prisma.Decimal;
     reason: string;
     createdAt: Date;
     admin: ReportPerson;
+  }>;
+  timeAdjustments: Array<{
+    id: string;
+    reason: string;
+    createdAt: Date;
+    admin: ReportPerson;
+    previousScheduledStartTime: string | null;
+    previousScheduledEndTime: string | null;
+    scheduledStartTime: string | null;
+    scheduledEndTime: string | null;
+    previousCheckInAt: Date | null;
+    previousCheckOutAt: Date | null;
+    checkInAt: Date | null;
+    checkOutAt: Date | null;
   }>;
 }
 
@@ -282,6 +316,10 @@ export async function buildVisitReport(filters: ReportFilters, timeZone: string,
             orderBy: { createdAt: "desc" },
             include: { admin: { select: personSelect } },
           },
+          timeAdjustments: {
+            orderBy: { createdAt: "desc" },
+            include: { admin: { select: personSelect } },
+          },
         },
       },
     },
@@ -423,26 +461,46 @@ export async function buildVisitReport(filters: ReportFilters, timeZone: string,
       const originalHours = hoursBetween(visit?.checkInAt ?? null, visit?.checkOutAt ?? null);
       const adjustedHours = adjustments[0]?.adjustedHours ?? null;
       const completedVisit = Boolean(visit && (visit.completed || visit.dailyVisitStatus.toLowerCase() === "completed"));
+      const schedule = effectiveSchedule(appointment, visit);
+      const timeAdjustments: ReportTimeAdjustment[] = (visit?.timeAdjustments ?? []).map((adjustment) => ({
+        id: adjustment.id,
+        reason: adjustment.reason,
+        createdAt: adjustment.createdAt.toISOString(),
+        admin: adjustment.admin,
+        previousScheduledStartTime: adjustment.previousScheduledStartTime
+          ? formatClock(adjustment.previousScheduledStartTime)
+          : null,
+        previousScheduledEndTime: adjustment.previousScheduledEndTime
+          ? formatClock(adjustment.previousScheduledEndTime)
+          : null,
+        scheduledStartTime: adjustment.scheduledStartTime ? formatClock(adjustment.scheduledStartTime) : null,
+        scheduledEndTime: adjustment.scheduledEndTime ? formatClock(adjustment.scheduledEndTime) : null,
+        previousCheckInAt: adjustment.previousCheckInAt?.toISOString() ?? null,
+        previousCompletedAt: adjustment.previousCheckOutAt?.toISOString() ?? null,
+        checkInAt: adjustment.checkInAt?.toISOString() ?? null,
+        completedAt: adjustment.checkOutAt?.toISOString() ?? null,
+      }));
       rows.push({
         appointmentId: appointment.id,
         dailyVisitId: visit?.id ?? null,
         serviceDate,
         status: classifyDay(appointment.appointmentStatus, visit, serviceDate, today),
         canAdjustHours: completedVisit,
+        canAdjustTimes: completedVisit,
         caregiver: appointment.caregiver,
         client: appointment.client,
         carePlan: appointment.carePlan,
         appointmentType: appointment.appointmentType,
         description: appointment.description,
-        scheduledStartTime: formatClock(appointment.startTime),
-        scheduledEndTime: formatClock(appointment.endTime),
-        scheduledHours: Math.round((appointment.durationMinutes / 60) * 100) / 100,
+        scheduledStartTime: schedule.startTime,
+        scheduledEndTime: schedule.endTime,
+        scheduledHours: Math.round((schedule.durationMinutes / 60) * 100) / 100,
         checkInAt: visit?.checkInAt?.toISOString() ?? null,
         completedAt: visit?.checkOutAt?.toISOString() ?? null,
         originalHours,
         adjustedHours,
         hoursUsed: adjustedHours ?? originalHours,
-        arrival: arrivalFor(serviceDate, appointment.startTime, visit?.checkInAt ?? null, timeZone),
+        arrival: arrivalFor(serviceDate, schedule.startTime, visit?.checkInAt ?? null, timeZone),
         counts: {
           tasks: countItems(items, "task"),
           medications: countItems(items, "medication"),
@@ -451,6 +509,7 @@ export async function buildVisitReport(filters: ReportFilters, timeZone: string,
         },
         items,
         adjustments,
+        timeAdjustments,
         locationStreet: appointment.locationStreet,
         locationCity: appointment.locationCity,
         locationState: appointment.locationState,
@@ -572,6 +631,99 @@ export async function adjustVisitHours(
         id: randomUUID(),
         actorUserId: adminId,
         action: "visit_hours_adjusted",
+        entityType: "appointment_daily_visit",
+        entityId: dailyVisitId,
+      },
+    });
+  });
+  return reportRowForVisit(dailyVisitId, timeZone, today);
+}
+
+const MAX_CORRECTED_SPAN_MS = 24 * 3_600_000;
+
+function assertActualSpan(checkIn: Date | null, checkOut: Date | null): void {
+  if (!checkIn || !checkOut) {
+    return;
+  }
+  if (checkOut.getTime() < checkIn.getTime()) {
+    throw validation("Validation failed", {
+      completedAt: ["completedAt must be at or after checkInAt"],
+    });
+  }
+  if (checkOut.getTime() - checkIn.getTime() > MAX_CORRECTED_SPAN_MS) {
+    throw validation("Validation failed", {
+      completedAt: ["completedAt must be at most 24 hours after checkInAt"],
+    });
+  }
+}
+
+export async function adjustVisitTimes(
+  adminId: string,
+  dailyVisitId: string,
+  input: TimeAdjustmentInput,
+  timeZone: string,
+  today: string,
+): Promise<ReportDay> {
+  assertUuid(dailyVisitId);
+  const existing = await prisma.appointmentDailyVisit.findUnique({
+    where: { id: dailyVisitId },
+    include: { appointment: { select: { startTime: true, endTime: true, durationMinutes: true } } },
+  });
+  if (!existing) {
+    throw notFound();
+  }
+  const completed = existing.completed || existing.dailyVisitStatus.toLowerCase() === "completed";
+  if (!completed) {
+    throw conflict("Times can be corrected only after the day is marked complete");
+  }
+
+  const scheduleChanged = input.scheduledStartTime !== undefined && input.scheduledEndTime !== undefined;
+  const actualChanged = input.checkInAt !== undefined || input.completedAt !== undefined;
+  const nextStart = scheduleChanged ? formatClock(input.scheduledStartTime!) : existing.scheduledStartTime;
+  const nextEnd = scheduleChanged ? formatClock(input.scheduledEndTime!) : existing.scheduledEndTime;
+  const nextCheckIn = input.checkInAt ? new Date(input.checkInAt) : existing.checkInAt;
+  const nextCheckOut = input.completedAt ? new Date(input.completedAt) : existing.checkOutAt;
+  if (actualChanged) {
+    assertActualSpan(nextCheckIn, nextCheckOut);
+  }
+  const previous = effectiveSchedule(existing.appointment, existing);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.appointmentDailyVisit.update({
+      where: { id: dailyVisitId },
+      data: {
+        ...(scheduleChanged ? { scheduledStartTime: nextStart, scheduledEndTime: nextEnd } : {}),
+        ...(input.checkInAt ? { checkInAt: nextCheckIn } : {}),
+        ...(input.completedAt ? { checkOutAt: nextCheckOut } : {}),
+      },
+    });
+    if (input.checkInAt && nextCheckIn) {
+      await tx.carePlanCheckIn.updateMany({
+        where: { appointmentId: existing.appointmentId, serviceDate: existing.serviceDate },
+        data: { checkedInAt: nextCheckIn },
+      });
+    }
+    await tx.visitTimeAdjustment.create({
+      data: {
+        id: randomUUID(),
+        dailyVisitId,
+        previousScheduledStartTime: scheduleChanged ? previous.startTime : null,
+        previousScheduledEndTime: scheduleChanged ? previous.endTime : null,
+        scheduledStartTime: scheduleChanged ? nextStart : null,
+        scheduledEndTime: scheduleChanged ? nextEnd : null,
+        previousCheckInAt: actualChanged ? existing.checkInAt : null,
+        previousCheckOutAt: actualChanged ? existing.checkOutAt : null,
+        checkInAt: actualChanged ? nextCheckIn : null,
+        checkOutAt: actualChanged ? nextCheckOut : null,
+        reason: input.reason,
+        adminId,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        id: randomUUID(),
+        actorUserId: adminId,
+        action: "visit_times_adjusted",
         entityType: "appointment_daily_visit",
         entityId: dailyVisitId,
       },

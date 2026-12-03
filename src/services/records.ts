@@ -62,6 +62,8 @@ export async function visitsByAppointment(appointmentIds: string[]): Promise<Map
       completed: row.completed,
       checkInAt: row.checkInAt,
       checkOutAt: row.checkOutAt,
+      scheduledStartTime: row.scheduledStartTime,
+      scheduledEndTime: row.scheduledEndTime,
     });
     grouped.set(row.appointmentId, list);
   }

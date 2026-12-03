@@ -52,7 +52,7 @@ import {
 } from "../validation/doctorAppointments";
 import { assignLeadSchema, createLeadSchema, leadNoteSchema, leadStageBodySchema, updateLeadSchema } from "../validation/leads";
 import { createMeetingSchema, updateMeetingSchema } from "../validation/meetings";
-import { hourAdjustmentSchema } from "../validation/reports";
+import { hourAdjustmentSchema, timeAdjustmentSchema } from "../validation/reports";
 import { availabilitySchema, createSeriesSchema, timeOffSchema, updateSeriesSchema } from "../validation/schedule";
 import { serviceNameSchema } from "../validation/services";
 
@@ -204,6 +204,7 @@ const requestBodies: Record<string, BodyDoc> = {
   "POST /services": { zod: serviceNameSchema },
   "PUT /services/:id": { zod: serviceNameSchema },
   "POST /admin/reports/visits/:dailyVisitId/hours": { zod: hourAdjustmentSchema },
+  "POST /admin/reports/visits/:dailyVisitId/times": { zod: timeAdjustmentSchema },
   "POST /webhooks/meta/leads": {
     schema: { type: "object", additionalProperties: true },
     description: "Meta leadgen webhook payload. Signed with X-Hub-Signature-256 when the app secret is set.",

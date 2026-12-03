@@ -60,6 +60,16 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'visit_hour_adjustments_hours_check') THEN
     ALTER TABLE "visit_hour_adjustments" ADD CONSTRAINT "visit_hour_adjustments_hours_check" CHECK ("adjusted_hours" >= 0 AND "adjusted_hours" <= 24);
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'appointment_daily_visits_scheduled_window_check') THEN
+    ALTER TABLE "appointment_daily_visits" ADD CONSTRAINT "appointment_daily_visits_scheduled_window_check" CHECK (
+      ("scheduled_start_time" IS NULL AND "scheduled_end_time" IS NULL)
+      OR (
+        "scheduled_start_time" IS NOT NULL
+        AND "scheduled_end_time" IS NOT NULL
+        AND "scheduled_end_time" > "scheduled_start_time"
+      )
+    );
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'caregiver_availability_weekday_check') THEN
     ALTER TABLE "caregiver_availability" ADD CONSTRAINT "caregiver_availability_weekday_check" CHECK ("weekday" BETWEEN 0 AND 6);
   END IF;

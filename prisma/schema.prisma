@@ -40,6 +40,7 @@ model User {
   checkIns      CarePlanCheckIn[]
   auditLogs     AuditLog[]
   hourAdjustments VisitHourAdjustment[]
+  timeAdjustments VisitTimeAdjustment[]
   passwordResets PasswordResetToken[]
   availability      CaregiverAvailability[]
   timeOff           CaregiverTimeOff[]
@@ -500,10 +501,13 @@ model AppointmentDailyVisit {
   active             Boolean
   checkInAt          DateTime? @map("check_in_at") @db.Timestamptz(6)
   checkOutAt         DateTime? @map("check_out_at") @db.Timestamptz(6)
+  scheduledStartTime String?   @map("scheduled_start_time")
+  scheduledEndTime   String?   @map("scheduled_end_time")
   cancellationReason String?   @map("cancellation_reason")
 
   appointment      Appointment           @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
   hourAdjustments  VisitHourAdjustment[]
+  timeAdjustments  VisitTimeAdjustment[]
 
   @@unique([appointmentId, serviceDate])
   @@map("appointment_daily_visits")
@@ -522,6 +526,31 @@ model VisitHourAdjustment {
 
   @@index([dailyVisitId, createdAt])
   @@map("visit_hour_adjustments")
+}
+
+// One admin correction of a completed day's schedule, check-in, or completion.
+// The daily visit row is updated so appointments show the new times. This row
+// keeps the previous values.
+model VisitTimeAdjustment {
+  id                         String    @id @db.Uuid
+  dailyVisitId               String    @map("daily_visit_id") @db.Uuid
+  previousScheduledStartTime String?   @map("previous_scheduled_start_time")
+  previousScheduledEndTime   String?   @map("previous_scheduled_end_time")
+  scheduledStartTime         String?   @map("scheduled_start_time")
+  scheduledEndTime           String?   @map("scheduled_end_time")
+  previousCheckInAt          DateTime? @map("previous_check_in_at") @db.Timestamptz(6)
+  previousCheckOutAt         DateTime? @map("previous_check_out_at") @db.Timestamptz(6)
+  checkInAt                  DateTime? @map("check_in_at") @db.Timestamptz(6)
+  checkOutAt                 DateTime? @map("check_out_at") @db.Timestamptz(6)
+  reason                     String
+  adminId                    String    @map("admin_id") @db.Uuid
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  dailyVisit AppointmentDailyVisit @relation(fields: [dailyVisitId], references: [id], onDelete: Restrict)
+  admin      User                  @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([dailyVisitId, createdAt])
+  @@map("visit_time_adjustments")
 }
 
 model CarePlanCheckIn {

@@ -75,6 +75,15 @@ export function clockMinutes(value: string): number | null {
   return hours * 60 + minutes;
 }
 
+export function clockDurationMinutes(startTime: string, endTime: string): number | null {
+  const start = clockMinutes(formatClock(startTime));
+  const end = clockMinutes(formatClock(endTime));
+  if (start === null || end === null || end <= start) {
+    return null;
+  }
+  return end - start;
+}
+
 export function formatClock(value: string): string {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value);
   if (!match) {

@@ -1,5 +1,6 @@
 import { clockMinutes, eachDate, formatClock, formatDate, monthBounds, nullableDate, parseIsoDate } from "../lib/dates";
 import { prisma } from "../lib/prisma";
+import { effectiveSchedule } from "../domain/visit";
 import { listedServices } from "../serializers/appointment";
 import { coveringWhere, weekdayOf } from "./scheduleRules";
 
@@ -111,14 +112,15 @@ async function buildSchedule(from: string, to: string, caregiverIds: string[] | 
         })
         .map((visit) => {
           const row = visit.dailyVisits.find((daily) => formatDate(daily.serviceDate) === date);
+          const schedule = effectiveSchedule(visit, row);
           return {
             appointmentId: visit.id,
             seriesId: visit.seriesId,
             isException: visit.isException,
             date,
-            startTime: formatClock(visit.startTime),
-            endTime: formatClock(visit.endTime),
-            durationMinutes: visit.durationMinutes,
+            startTime: schedule.startTime,
+            endTime: schedule.endTime,
+            durationMinutes: schedule.durationMinutes,
             clientId: visit.client.id,
             clientName: `${visit.client.firstName} ${visit.client.lastName}`.trim(),
             appointmentType: visit.appointmentType,

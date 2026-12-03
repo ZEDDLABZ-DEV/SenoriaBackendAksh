@@ -25,6 +25,7 @@ const protectedNames = [
   "appointment_daily_visits_status_check",
   "doctor_appointments_status_check",
   "visit_hour_adjustments_hours_check",
+  "appointment_daily_visits_scheduled_window_check",
   "caregiver_availability_weekday_check",
   "caregiver_availability_time_order_check",
   "caregiver_time_off_date_order_check",

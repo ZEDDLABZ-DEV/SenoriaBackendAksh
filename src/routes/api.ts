@@ -182,9 +182,9 @@ import {
   parseUpdateServiceRequirement,
 } from "../validation/clients";
 import { parsePageQuery } from "../validation/common";
-import { parseHourAdjustment, parseReportFilters } from "../validation/reports";
+import { parseHourAdjustment, parseReportFilters, parseTimeAdjustment } from "../validation/reports";
 import { parseServiceName } from "../validation/services";
-import { adjustVisitHours, visitReport } from "../services/visitReport.service";
+import { adjustVisitHours, adjustVisitTimes, visitReport } from "../services/visitReport.service";
 import { visitReportPdf } from "../services/visitReportPdf";
 import {
   createTimeOff,
@@ -1626,6 +1626,23 @@ apiRouter.post(
       context.today,
     );
     sendData(res, data, "Hours corrected");
+  }),
+);
+
+apiRouter.post(
+  "/admin/reports/visits/:dailyVisitId/times",
+  admin,
+  asyncHandler(async (req, res) => {
+    const context = getRequestContext(req);
+    const body = parseTimeAdjustment(req.body);
+    const data = await adjustVisitTimes(
+      context.user.id,
+      req.params.dailyVisitId,
+      body,
+      context.timeZone,
+      context.today,
+    );
+    sendData(res, data, "Times corrected");
   }),
 );
 

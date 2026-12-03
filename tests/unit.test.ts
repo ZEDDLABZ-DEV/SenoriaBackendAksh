@@ -115,6 +115,38 @@ describe("visit presentation", () => {
     });
   });
 
+  it("uses the scheduled window stored on the day being presented", () => {
+    const presentation = presentVisit(
+      { ...base, endDate: "2026-10-20" },
+      [
+        {
+          serviceDate: "2026-10-19",
+          dailyVisitStatus: "completed",
+          completed: true,
+          checkInAt: new Date("2026-10-19T15:00:00.000Z"),
+          checkOutAt: new Date("2026-10-19T19:00:00.000Z"),
+          scheduledStartTime: "08:00",
+          scheduledEndTime: "12:00",
+        },
+        {
+          serviceDate: "2026-10-20",
+          dailyVisitStatus: "completed",
+          completed: true,
+          checkInAt: new Date("2026-10-20T20:00:00.000Z"),
+          checkOutAt: new Date("2026-10-20T21:00:00.000Z"),
+          scheduledStartTime: "13:00",
+          scheduledEndTime: "14:00",
+        },
+      ],
+      "2026-10-19",
+    );
+    expect(presentation).toMatchObject({
+      scheduledStartTime: "08:00",
+      scheduledEndTime: "12:00",
+      checkInTime: "2026-10-19T15:00:00.000Z",
+    });
+  });
+
   it("cancels the visible day without turning record status into the visit state", () => {
     expect(
       presentVisit(
