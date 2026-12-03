@@ -135,7 +135,9 @@ describe("visit reports", () => {
         missedDays: 0,
         cancelledDays: 1,
         totalHours: 3.92,
+        totalHoursLabel: "3 hours and 55 minutes",
         averageHours: 3.92,
+        averageHoursLabel: "3 hours and 55 minutes",
         completionRate: 0.5,
       },
     });
@@ -150,11 +152,15 @@ describe("visit reports", () => {
       scheduledStartTime: "09:00",
       scheduledEndTime: "10:30",
       scheduledHours: 1.5,
+      scheduledHoursLabel: "1 hour and 30 minutes",
       checkInAt: "2026-10-19T16:05:00.000Z",
       completedAt: "2026-10-19T20:00:00.000Z",
       originalHours: 3.92,
+      originalHoursLabel: "3 hours and 55 minutes",
       adjustedHours: null,
+      adjustedHoursLabel: null,
       hoursUsed: 3.92,
+      hoursUsedLabel: "3 hours and 55 minutes",
       arrival: {
         status: "late",
         minutesLate: 5,
@@ -212,7 +218,9 @@ describe("visit reports", () => {
       completedAt: "2026-10-19T20:00:00.000Z",
       originalHours: 3.92,
       adjustedHours: 6.5,
+      adjustedHoursLabel: "6 hours and 30 minutes",
       hoursUsed: 6.5,
+      hoursUsedLabel: "6 hours and 30 minutes",
       arrival: { status: "late", minutesLate: 5 },
     });
     expect(first.body.data.adjustments).toHaveLength(1);

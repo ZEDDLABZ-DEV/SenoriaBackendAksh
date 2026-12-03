@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { clockMinutes, eachDate, formatClock, formatDate, hoursBetween, nullableDate, parseIsoDate } from "../lib/dates";
+import {
+  clockMinutes,
+  eachDate,
+  formatClock,
+  formatDate,
+  formatDurationHours,
+  hoursBetween,
+  nullableDate,
+  parseIsoDate,
+} from "../lib/dates";
 import { effectiveSchedule } from "../domain/visit";
 import { now } from "../lib/clock";
 import { conflict, notFound, validation } from "../lib/errors";
@@ -39,6 +48,7 @@ export interface ReportChecklistItem {
 export interface ReportAdjustment {
   id: string;
   adjustedHours: number;
+  adjustedHoursLabel: string;
   reason: string;
   createdAt: string;
   admin: ReportPerson;
@@ -83,11 +93,15 @@ export interface ReportDay {
   scheduledStartTime: string;
   scheduledEndTime: string;
   scheduledHours: number;
+  scheduledHoursLabel: string;
   checkInAt: string | null;
   completedAt: string | null;
   originalHours: number | null;
+  originalHoursLabel: string | null;
   adjustedHours: number | null;
+  adjustedHoursLabel: string | null;
   hoursUsed: number | null;
+  hoursUsedLabel: string | null;
   arrival: ReportArrival;
   counts: {
     tasks: ReportCount;
@@ -111,7 +125,9 @@ export interface ReportSummary {
   missedDays: number;
   cancelledDays: number;
   totalHours: number;
+  totalHoursLabel: string;
   averageHours: number | null;
+  averageHoursLabel: string | null;
   completionRate: number | null;
 }
 
@@ -279,14 +295,18 @@ function summarize(rows: ReportDay[]): ReportSummary {
     }
   }
   const scheduledDays = completedDays + pendingDays + missedDays;
+  const totalHours = totalCents / 100;
+  const averageHours = hoursCount === 0 ? null : Math.round(totalCents / hoursCount) / 100;
   return {
     scheduledDays,
     completedDays,
     pendingDays,
     missedDays,
     cancelledDays,
-    totalHours: totalCents / 100,
-    averageHours: hoursCount === 0 ? null : Math.round(totalCents / hoursCount) / 100,
+    totalHours,
+    totalHoursLabel: formatDurationHours(totalHours) ?? "0 minutes",
+    averageHours,
+    averageHoursLabel: formatDurationHours(averageHours),
     completionRate: scheduledDays === 0 ? null : Math.round((completedDays / scheduledDays) * 10000) / 10000,
   };
 }
@@ -454,14 +474,17 @@ export async function buildVisitReport(filters: ReportFilters, timeZone: string,
       const adjustments: ReportAdjustment[] = (visit?.hourAdjustments ?? []).map((adjustment) => ({
         id: adjustment.id,
         adjustedHours: Number(adjustment.adjustedHours.toFixed(2)),
+        adjustedHoursLabel: formatDurationHours(Number(adjustment.adjustedHours.toFixed(2))) ?? "0 minutes",
         reason: adjustment.reason,
         createdAt: adjustment.createdAt.toISOString(),
         admin: adjustment.admin,
       }));
       const originalHours = hoursBetween(visit?.checkInAt ?? null, visit?.checkOutAt ?? null);
       const adjustedHours = adjustments[0]?.adjustedHours ?? null;
+      const hoursUsed = adjustedHours ?? originalHours;
       const completedVisit = Boolean(visit && (visit.completed || visit.dailyVisitStatus.toLowerCase() === "completed"));
       const schedule = effectiveSchedule(appointment, visit);
+      const scheduledHours = Math.round((schedule.durationMinutes / 60) * 100) / 100;
       const timeAdjustments: ReportTimeAdjustment[] = (visit?.timeAdjustments ?? []).map((adjustment) => ({
         id: adjustment.id,
         reason: adjustment.reason,
@@ -494,12 +517,16 @@ export async function buildVisitReport(filters: ReportFilters, timeZone: string,
         description: appointment.description,
         scheduledStartTime: schedule.startTime,
         scheduledEndTime: schedule.endTime,
-        scheduledHours: Math.round((schedule.durationMinutes / 60) * 100) / 100,
+        scheduledHours,
+        scheduledHoursLabel: formatDurationHours(scheduledHours) ?? "0 minutes",
         checkInAt: visit?.checkInAt?.toISOString() ?? null,
         completedAt: visit?.checkOutAt?.toISOString() ?? null,
         originalHours,
+        originalHoursLabel: formatDurationHours(originalHours),
         adjustedHours,
-        hoursUsed: adjustedHours ?? originalHours,
+        adjustedHoursLabel: formatDurationHours(adjustedHours),
+        hoursUsed,
+        hoursUsedLabel: formatDurationHours(hoursUsed),
         arrival: arrivalFor(serviceDate, schedule.startTime, visit?.checkInAt ?? null, timeZone),
         counts: {
           tasks: countItems(items, "task"),

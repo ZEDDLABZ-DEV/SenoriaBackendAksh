@@ -1,5 +1,6 @@
 import PDFDocumentImport from "pdfkit";
 import { validation } from "../lib/errors";
+import { formatDurationHours } from "../lib/dates";
 import { formatDateTimeInTimeZone } from "../lib/timezone";
 import type { ReportFilters } from "../validation/reports";
 import { buildVisitReport, type ReportDay, type ReportPerson } from "./visitReport.service";
@@ -15,7 +16,7 @@ function personName(person: ReportPerson): string {
 }
 
 function hoursLabel(value: number | null): string {
-  return value === null ? "none" : value.toFixed(2);
+  return formatDurationHours(value) ?? "none";
 }
 
 function renderPdf(report: Awaited<ReturnType<typeof buildVisitReport>>): Promise<Buffer> {
@@ -53,8 +54,8 @@ function renderPdf(report: Awaited<ReturnType<typeof buildVisitReport>>): Promis
     line(`Pending days: ${report.summary.pendingDays}`);
     line(`Missed days: ${report.summary.missedDays}`);
     line(`Cancelled days: ${report.summary.cancelledDays}`);
-    line(`Total hours: ${report.summary.totalHours.toFixed(2)}`);
-    line(`Average hours: ${report.summary.averageHours === null ? "none" : report.summary.averageHours.toFixed(2)}`);
+    line(`Total hours: ${report.summary.totalHoursLabel}`);
+    line(`Average hours: ${report.summary.averageHoursLabel ?? "none"}`);
     line(
       `Completion rate: ${
         report.summary.completionRate === null ? "none" : `${Math.round(report.summary.completionRate * 1000) / 10}%`
@@ -91,7 +92,7 @@ function writeDay(
   line(`Visit: ${row.description}`);
   line(`Type: ${row.appointmentType}`);
   line(
-    `Scheduled: ${row.scheduledStartTime}-${row.scheduledEndTime} (${row.scheduledHours.toFixed(2)} h)`,
+    `Scheduled: ${row.scheduledStartTime}-${row.scheduledEndTime} (${row.scheduledHoursLabel})`,
   );
   line(
     `Address: ${[row.locationStreet, row.locationCity, row.locationState, row.locationZipCode].filter(Boolean).join(", ")}`,
@@ -125,7 +126,7 @@ function writeDay(
     line("Hour corrections", { bold: true });
     for (const adjustment of row.adjustments) {
       line(
-        `${formatDateTimeInTimeZone(new Date(adjustment.createdAt), timeZone)}  ${adjustment.adjustedHours.toFixed(2)} h by ${personName(adjustment.admin)} - ${adjustment.reason}`,
+        `${formatDateTimeInTimeZone(new Date(adjustment.createdAt), timeZone)}  ${adjustment.adjustedHoursLabel} by ${personName(adjustment.admin)} - ${adjustment.reason}`,
       );
     }
   }

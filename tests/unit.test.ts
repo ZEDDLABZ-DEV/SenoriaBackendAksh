@@ -9,6 +9,7 @@ import { presentVisit } from "../src/domain/visit";
 import { errorHandler } from "../src/middleware/errorHandler";
 import { logIntegration } from "../src/integrations/log";
 import { redact } from "../src/lib/logger";
+import { formatDurationHours } from "../src/lib/dates";
 import { calendarDateInTimeZone, resolveTimeZone } from "../src/lib/timezone";
 
 describe("closed sets", () => {
@@ -50,6 +51,20 @@ describe("timezone calendar dates", () => {
     expect(calendarDateInTimeZone(new Date("2026-10-20T07:00:00.000Z"), "America/Vancouver")).toBe(
       "2026-10-20",
     );
+  });
+});
+
+describe("duration labels", () => {
+  it("writes decimal hours as hours and minutes", () => {
+    expect(formatDurationHours(1.5)).toBe("1 hour and 30 minutes");
+    expect(formatDurationHours(1.73)).toBe("1 hour and 44 minutes");
+    expect(formatDurationHours(1.7)).toBe("1 hour and 42 minutes");
+    expect(formatDurationHours(1)).toBe("1 hour");
+    expect(formatDurationHours(2)).toBe("2 hours");
+    expect(formatDurationHours(0.5)).toBe("30 minutes");
+    expect(formatDurationHours(2 + 1 / 60)).toBe("2 hours and 1 minute");
+    expect(formatDurationHours(0)).toBe("0 minutes");
+    expect(formatDurationHours(null)).toBeNull();
   });
 });
 
