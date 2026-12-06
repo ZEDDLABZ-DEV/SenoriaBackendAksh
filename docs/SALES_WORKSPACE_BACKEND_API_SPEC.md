@@ -170,7 +170,7 @@ Closed stages `Won` / `Lost` stay listable but should not inflate due/overdue co
 
 | Role | Leads | Calls | Meetings |
 |------|-------|-------|----------|
-| `SALES` | Only `ownerId === self` | Calls for owned leads **or** `leadId === null` (unmatched inbound) | Meetings where `ownerId === self` (or lead owned by self — pick one and stick to it; prefer `ownerId`) |
+| `SALES` | Only `ownerId === self` | Only `ownerId === self` | Meetings where `ownerId === self` |
 | `ADMIN` | All | All | All |
 
 ---
@@ -415,7 +415,7 @@ Used for the Leads banner: “Next lead goes to X.”
 |--|--|
 | Auth | `ADMIN` or `SALES` |
 | Query | `page`, `pageSize`, `from?` (ISO or `YYYY-MM-DD`), `to?`, `ownerId?`, `leadId?`, `result?`, `direction?` |
-| Scope | Sales: `leadId` null **or** lead owned by self |
+| Scope | Sales: `ownerId` is self. `ownerId` query is admin-only |
 | Success `data` | |
 
 ```json
@@ -707,7 +707,7 @@ For local testing, seed 3–4 active sales users + 1 inactive, ~8 leads across s
 
 ### Phase 2
 
-- [ ] `GET /calls` with unmatched inbound visible to sales
+- [ ] `GET /calls` scoped to the signed-in sales user
 - [ ] `GET /calls/:id`
 - [ ] `POST /calls` appends lead timeline when linked
 

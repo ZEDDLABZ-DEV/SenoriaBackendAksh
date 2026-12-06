@@ -20,7 +20,7 @@ async function tokenFor(role: "ADMIN" | "SALES", input: { email: string; firstNa
 }
 
 describe("sales calls", () => {
-  it("logs a call on a lead and keeps unmatched inbound visible to every sales user", async () => {
+  it("logs a call on a lead and shows a sales user only their own calls", async () => {
     const admin = await tokenFor("ADMIN", { email: "admin@example.com", firstName: "Ada", lastName: "Admin" });
     const amy = await tokenFor("SALES", { email: "amy@example.com", firstName: "Amy", lastName: "Alpha" });
     const bea = await tokenFor("SALES", { email: "bea@example.com", firstName: "Bea", lastName: "Beta" });
@@ -76,7 +76,11 @@ describe("sales calls", () => {
     expect(inbound.body.data.name).toBe("Unknown caller");
 
     const shared = await request(app).get("/api/v1/calls").set(auth(bea.token));
-    expect(shared.body.data.data.map((call: { id: string }) => call.id)).toEqual([inbound.body.data.id]);
+    expect(shared.body.data.data).toEqual([]);
+    const hiddenInbound = await request(app).get(`/api/v1/calls/${inbound.body.data.id}`).set(auth(bea.token));
+    expect(hiddenInbound.status).toBe(403);
+    const amyInbound = await request(app).get("/api/v1/calls").set(auth(amy.token));
+    expect(amyInbound.body.data.data.map((call: { id: string }) => call.id)).toContain(inbound.body.data.id);
 
     const amyCalls = await request(app).get("/api/v1/calls").query({ result: "Connected" }).set(auth(amy.token));
     expect(amyCalls.body.data.data).toHaveLength(1);

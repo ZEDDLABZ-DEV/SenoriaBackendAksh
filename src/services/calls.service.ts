@@ -131,11 +131,8 @@ export async function createCall(
 function callWhere(actor: SalesActor, query: CallListQuery, timeZone: string): Prisma.SalesCallWhereInput {
   const filters: Prisma.SalesCallWhereInput[] = [];
   if (actor.role === "SALES") {
-    filters.push({
-      OR: [{ leadId: null }, { lead: { ownerId: actor.id } }],
-    });
-  }
-  if (query.ownerId) {
+    filters.push({ ownerId: actor.id });
+  } else if (query.ownerId) {
     filters.push({ ownerId: query.ownerId });
   }
   if (query.leadId) {
@@ -184,7 +181,7 @@ async function requireVisibleCall(actor: SalesActor, id: string): Promise<CallRo
   if (!call) {
     throw notFound();
   }
-  if (actor.role === "SALES" && call.leadId !== null && call.lead?.ownerId !== actor.id) {
+  if (actor.role === "SALES" && call.ownerId !== actor.id) {
     throw forbidden();
   }
   return call;

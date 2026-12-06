@@ -261,7 +261,7 @@ Auth: admin or sales. Query: `page`, `pageSize` (default 50, max 100), `from?`, 
 
 `from` and `to` are `YYYY-MM-DD` or an ISO datetime. A date includes that whole local day. An ISO `from` is inclusive. An ISO `to` is inclusive.
 
-A sales user sees calls whose lead they own, plus every unmatched inbound (`leadId: null`). Another rep’s lead calls are omitted from the list and return `403` on detail.
+A sales user sees only calls they own (`ownerId` is their user id), including unmatched calls they logged. Another rep’s calls are omitted from the list and return `403` on detail. `ownerId` in the query is ignored for sales.
 
 Paginated like leads (`body.data.data`, `body.data.meta`). Newest `when` first.
 
