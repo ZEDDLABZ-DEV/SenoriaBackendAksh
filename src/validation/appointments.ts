@@ -18,6 +18,10 @@ export const cancelAppointmentSchema = z
 const serviceIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+export const carePlanIdSchema = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "carePlanId is not valid");
+
 export const serviceIdsSchema = z
   .array(z.string(), { invalid_type_error: "Choose services from the list" })
   .max(30, "Choose 30 services or fewer")
@@ -45,6 +49,7 @@ const appointmentFields = {
   locationNavigation: z.string().optional(),
   appointmentStatus: z.enum(["scheduled", "completed", "cancelled"]).optional(),
   serviceIds: serviceIdsSchema.optional(),
+  carePlanId: carePlanIdSchema.optional(),
   acknowledgeWarnings: z.boolean().optional(),
 };
 
@@ -66,6 +71,7 @@ export const createAppointmentSchema = z
     locationGateCode: z.string().default(""),
     locationNavigation: z.string().default(""),
     serviceIds: serviceIdsSchema.default([]),
+    carePlanId: carePlanIdSchema.optional(),
     acknowledgeWarnings: z.boolean().default(false),
   })
   .strict();

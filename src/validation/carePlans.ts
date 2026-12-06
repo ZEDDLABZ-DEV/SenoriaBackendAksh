@@ -62,6 +62,15 @@ export const carePlanSchema = z
   })
   .strict();
 
+const clearableIsoDateSchema = z.union([isoDateSchema, z.null()]);
+
+export const carePlanUpdateSchema = carePlanSchema
+  .extend({
+    startDate: clearableIsoDateSchema.optional(),
+    endDate: clearableIsoDateSchema.optional(),
+  })
+  .strict();
+
 export const carePlanTaskSchema = z
   .object({
     name: z.string().optional(),
@@ -133,7 +142,7 @@ export function parseUpdateCarePlan(body: unknown) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw validation("Validation failed", { body: ["Request body must be an object"] });
   }
-  return { present: body as Record<string, unknown>, value: parseWithSchema(carePlanSchema, body) };
+  return { present: body as Record<string, unknown>, value: parseWithSchema(carePlanUpdateSchema, body) };
 }
 
 export function parseCreateTask(body: unknown) {

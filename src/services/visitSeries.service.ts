@@ -16,6 +16,7 @@ import {
   normalizeType,
   requireActiveCaregiver,
   requireClientRow,
+  resolveCarePlanId,
 } from "./appointmentAdmin.service";
 import { requireServiceIds } from "./careService.service";
 import { closeOpenCoverageForAppointments } from "./coverage.service";
@@ -140,9 +141,14 @@ async function checkPlanned(
   return { accepted, conflicts, warnings };
 }
 
-async function createOccurrences(tx: Tx, seriesId: string, template: Template, visits: PlannedVisit[]) {
+async function createOccurrences(
+  tx: Tx,
+  seriesId: string,
+  template: Template,
+  visits: PlannedVisit[],
+  carePlanId: string | null,
+) {
   if (visits.length === 0) return;
-  const plan = await tx.carePlan.findFirst({ where: { clientId: template.clientId }, orderBy: { id: "asc" } });
   const services = await tx.careService.findMany({
     where: { id: { in: template.serviceIds } },
     select: { id: true },
@@ -153,7 +159,7 @@ async function createOccurrences(tx: Tx, seriesId: string, template: Template, v
       id: randomUUID(),
       clientId: template.clientId,
       caregiverId: template.caregiverId,
-      carePlanId: plan?.id ?? null,
+      carePlanId,
       description: template.description,
       scheduledDate: parseIsoDate(visit.date),
       endDate: parseIsoDate(visit.date),
@@ -375,6 +381,7 @@ export async function createSeries(input: CreateSeriesInput, today: string) {
       throw scheduleConflicts(checked.conflicts);
     }
     await ensureAssignment(tx, template.caregiverId, template.clientId);
+    const carePlanId = await resolveCarePlanId(tx, template.clientId, input.carePlanId);
     await tx.visitSeries.create({
       data: {
         id,
@@ -386,7 +393,7 @@ export async function createSeries(input: CreateSeriesInput, today: string) {
         status: "active",
       },
     });
-    await createOccurrences(tx, id, template, checked.accepted);
+    await createOccurrences(tx, id, template, checked.accepted, carePlanId);
     return checked;
   }, TRANSACTION_OPTIONS);
 
@@ -489,6 +496,12 @@ export async function updateSeries(id: string, input: UpdateSeriesInput, today: 
       skipConflicts: input.skipConflicts,
       acknowledgeWarnings: input.acknowledgeWarnings,
     });
+    const stamped = await tx.appointment.findFirst({
+      where: { seriesId: id, carePlanId: { not: null } },
+      orderBy: { id: "asc" },
+      select: { carePlanId: true },
+    });
+    const carePlanId = stamped?.carePlanId ?? (await resolveCarePlanId(tx, template.clientId));
     await removeAppointments(tx, removableIds);
     await tx.visitSeries.update({
       where: { id },
@@ -507,7 +520,7 @@ export async function updateSeries(id: string, input: UpdateSeriesInput, today: 
     if (checked.accepted.length > 0) {
       await ensureAssignment(tx, template.caregiverId, template.clientId);
     }
-    await createOccurrences(tx, id, template, checked.accepted);
+    await createOccurrences(tx, id, template, checked.accepted, carePlanId);
     return { ...checked, removedCount: removableIds.length };
   }, TRANSACTION_OPTIONS);
 

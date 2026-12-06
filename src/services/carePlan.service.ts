@@ -66,17 +66,22 @@ async function bindAppointment(
         appointmentId: ["appointmentId does not match this care plan"],
       });
     }
-    return acceptAppointmentForCheckIn(tx, appointment, caregiverId, plan.clientId, body, today, false);
+    if (appointment.carePlanId && appointment.carePlanId !== plan.id) {
+      throw validation("This appointment uses a different care plan", {
+        appointmentId: ["appointmentId does not match this care plan"],
+      });
+    }
+    return acceptAppointmentForCheckIn(tx, appointment, caregiverId, plan.clientId, plan.id, body, today, false);
   }
 
-  const match = await pickVisitForDate(tx, caregiverId, plan.clientId, body.date);
-  return acceptAppointmentForCheckIn(tx, match, caregiverId, plan.clientId, body, today, true);
+  const match = await pickVisitForDate(tx, caregiverId, plan.clientId, plan.id, body.date);
+  return acceptAppointmentForCheckIn(tx, match, caregiverId, plan.clientId, plan.id, body, today, true);
 }
 
-// A caregiver can have several visits with the same client on one day
-// (for example 11:00 and 17:00). Without an appointmentId the earliest visit
-// that is not yet checked in or closed is used.
-async function pickVisitForDate(tx: Tx, caregiverId: string, clientId: string, date: string) {
+// A caregiver can have several visits with the same client on one day.
+// Visits linked to this care plan are used first. Visits with no care plan
+// keep the earliest open match.
+async function pickVisitForDate(tx: Tx, caregiverId: string, clientId: string, carePlanId: string, date: string) {
   const candidates = await tx.appointment.findMany({
     where: {
       caregiverId,
@@ -94,7 +99,13 @@ async function pickVisitForDate(tx: Tx, caregiverId: string, clientId: string, d
     });
   }
   if (matches.length === 1) {
-    return matches[0];
+    const only = matches[0];
+    if (only.carePlanId === null || only.carePlanId === carePlanId) {
+      return only;
+    }
+    throw validation("No appointment matches this check-in date", {
+      date: ["No scheduled appointment covers this date"],
+    });
   }
   const ids = matches.map((appointment) => appointment.id);
   const serviceDate = parseIsoDate(date);
@@ -119,7 +130,20 @@ async function pickVisitForDate(tx: Tx, caregiverId: string, clientId: string, d
       appointmentId: ["Every visit on this date is already checked in or closed"],
     });
   }
-  return open[0];
+  const linked = open.filter((appointment) => appointment.carePlanId === carePlanId);
+  const pool = linked.length > 0 ? linked : open.filter((appointment) => appointment.carePlanId === null);
+  if (pool.length === 0) {
+    const linkedToPlan = matches.some((appointment) => appointment.carePlanId === carePlanId);
+    if (linkedToPlan) {
+      throw validation("Every visit on this date is already checked in or closed", {
+        appointmentId: ["Every visit on this date is already checked in or closed"],
+      });
+    }
+    throw validation("No appointment matches this check-in date", {
+      date: ["No scheduled appointment covers this date"],
+    });
+  }
+  return pool[0];
 }
 
 async function acceptAppointmentForCheckIn(
@@ -127,6 +151,7 @@ async function acceptAppointmentForCheckIn(
   appointment: { id: string },
   caregiverId: string,
   clientId: string,
+  carePlanId: string,
   body: CheckInBody,
   today: string,
   requireUniqueMatch: boolean,
@@ -141,6 +166,11 @@ async function acceptAppointmentForCheckIn(
       appointmentId: ["appointmentId does not match this care plan"],
     });
   }
+  if (fresh.carePlanId && fresh.carePlanId !== carePlanId) {
+    throw validation("This appointment uses a different care plan", {
+      appointmentId: ["appointmentId does not match this care plan"],
+    });
+  }
   if (fresh.appointmentStatus === "cancelled") {
     throw conflict("A cancelled visit cannot be checked in");
   }
@@ -148,7 +178,7 @@ async function acceptAppointmentForCheckIn(
     throw conflict("A completed visit cannot be checked in");
   }
   if (requireUniqueMatch) {
-    const match = await pickVisitForDate(tx, caregiverId, clientId, body.date);
+    const match = await pickVisitForDate(tx, caregiverId, clientId, carePlanId, body.date);
     if (match.id !== fresh.id) {
       throw validation("No appointment matches this check-in date", {
         date: ["No scheduled appointment covers this date"],
@@ -427,12 +457,6 @@ export async function createCarePlan(input: {
   if (!client) {
     throw validation("Client was not found", { clientId: ["Client was not found"] });
   }
-  const existing = await prisma.carePlan.count({ where: { clientId: input.clientId } });
-  if (existing > 0) {
-    throw validation("This client already has a care plan", {
-      clientId: ["This client already has a care plan"],
-    });
-  }
   const id = randomUUID();
   await prisma.$transaction(async (tx) => {
     await tx.carePlan.create({
@@ -464,8 +488,8 @@ export async function updateCarePlan(
     description?: string;
     goals?: string[];
     status?: string;
-    startDate?: string;
-    endDate?: string;
+    startDate?: string | null;
+    endDate?: string | null;
   },
 ) {
   await loadPlan(carePlanId);
@@ -480,8 +504,8 @@ export async function updateCarePlan(
     }
     if ("description" in present && value.description !== undefined) data.description = value.description;
     if ("status" in present && value.status !== undefined) data.status = value.status;
-    if ("startDate" in present && value.startDate) data.startDate = parseIsoDate(value.startDate);
-    if ("endDate" in present && value.endDate) data.endDate = parseIsoDate(value.endDate);
+    if ("startDate" in present) data.startDate = value.startDate ? parseIsoDate(value.startDate) : null;
+    if ("endDate" in present) data.endDate = value.endDate ? parseIsoDate(value.endDate) : null;
     await tx.carePlan.update({ where: { id: carePlanId }, data });
     if ("goals" in present) {
       await tx.carePlanGoal.deleteMany({ where: { carePlanId } });

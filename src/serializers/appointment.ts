@@ -18,8 +18,9 @@ export function serializeAppointment(
   coverageRequest: OpenCoverageRequest | null = null,
 ) {
   const client = appointment.client;
-  const linkedPlan =
-    client.carePlans.find((plan) => plan.id === appointment.carePlanId) ?? client.carePlans[0];
+  const linkedPlan = appointment.carePlanId
+    ? client.carePlans.find((plan) => plan.id === appointment.carePlanId)
+    : client.carePlans[0];
   const tasks = linkedPlan
     ? [...linkedPlan.tasks]
         .sort((left, right) => left.sortOrder - right.sortOrder)

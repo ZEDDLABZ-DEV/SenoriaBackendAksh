@@ -471,4 +471,158 @@ describe("check-in with two visits on the same day", () => {
       .send(checkInBody(TODAY));
     expect(third.status).toBe(422);
   });
+
+  it("checks in to the visit linked to that care plan", async () => {
+    const caregiver = await createUser({ email: "alex.rivera@example.com" });
+    const client = await createClientFor(caregiver.id);
+    const morningPlan = await createPlan(client.id);
+    const eveningPlan = await createPlan(client.id);
+    const morning = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: morningPlan.id,
+      scheduledDate: TODAY,
+    });
+    const evening = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: eveningPlan.id,
+      scheduledDate: TODAY,
+    });
+    await prisma.appointment.update({
+      where: { id: evening.id },
+      data: { startTime: "20:00", endTime: "21:00", durationMinutes: 60 },
+    });
+    const session = await login(app, caregiver.email);
+    const token = session.body.data.accessToken as string;
+
+    const morningDetail = await request(app).get(`/api/v1/appointments/${morning.id}`).set(auth(token));
+    expect(morningDetail.status).toBe(200);
+    expect(morningDetail.body.data.carePlanId).toBe(morningPlan.id);
+    expect(morningDetail.body.data.tasks.map((task: { id: string }) => task.id)).toEqual([morningPlan.tasks[0].id]);
+
+    const eveningCheckIn = await request(app)
+      .post(`/api/v1/care-plans/${eveningPlan.id}/check-in`)
+      .set(auth(token))
+      .send(checkInBody(TODAY));
+    expect(eveningCheckIn.status).toBe(200);
+    expect(eveningCheckIn.body.data.id).toBe(evening.id);
+
+    const wrongVisit = await request(app)
+      .post(`/api/v1/care-plans/${morningPlan.id}/check-in`)
+      .set(auth(token))
+      .send(checkInBody(TODAY, evening.id));
+    expect(wrongVisit.status).toBe(422);
+
+    const morningCheckIn = await request(app)
+      .post(`/api/v1/care-plans/${morningPlan.id}/check-in`)
+      .set(auth(token))
+      .send(checkInBody(TODAY));
+    expect(morningCheckIn.status).toBe(200);
+    expect(morningCheckIn.body.data.id).toBe(morning.id);
+  });
+});
+
+describe("multiple care plans", () => {
+  function planBody(clientId: string, name: string) {
+    return { clientId, name, description: name, status: "active" };
+  }
+
+  it("assigns one chosen plan to every appointment in that create", async () => {
+    const { token, caregiver, client } = await setup();
+    const morning = await request(app)
+      .post("/api/v1/care-plans")
+      .set(auth(token))
+      .send(planBody(client.id, "Morning"));
+    expect(morning.status).toBe(200);
+    const evening = await request(app)
+      .post("/api/v1/care-plans")
+      .set(auth(token))
+      .send(planBody(client.id, "Evening"));
+    expect(evening.status).toBe(200);
+    const morningId = morning.body.data.id as string;
+    const eveningId = evening.body.data.id as string;
+    const dates = ["2026-12-12", "2026-12-16", "2026-12-20"];
+
+    const morningVisits = await request(app)
+      .post("/api/v1/visit-series")
+      .set(auth(token))
+      .send({
+        clientId: client.id,
+        caregiverId: caregiver.id,
+        dates,
+        timeSlots: [{ startTime: "10:00", endTime: "11:00" }],
+        carePlanId: morningId,
+      });
+    expect(morningVisits.status).toBe(200);
+    expect(morningVisits.body.data.createdCount).toBe(3);
+
+    const eveningVisits = await request(app)
+      .post("/api/v1/visit-series")
+      .set(auth(token))
+      .send({
+        clientId: client.id,
+        caregiverId: caregiver.id,
+        dates,
+        timeSlots: [{ startTime: "20:00", endTime: "21:00" }],
+        carePlanId: eveningId,
+      });
+    expect(eveningVisits.status).toBe(200);
+    expect(eveningVisits.body.data.createdCount).toBe(3);
+
+    const rows = await prisma.appointment.findMany({ where: { clientId: client.id } });
+    expect(rows.filter((row) => row.startTime === "10:00").every((row) => row.carePlanId === morningId)).toBe(true);
+    expect(rows.filter((row) => row.startTime === "20:00").every((row) => row.carePlanId === eveningId)).toBe(true);
+
+    const added = await request(app)
+      .put(`/api/v1/visit-series/${morningVisits.body.data.series.id}`)
+      .set(auth(token))
+      .send({ dates: [...dates, "2026-12-22"] });
+    expect(added.status).toBe(200);
+    const extra = await prisma.appointment.findFirst({
+      where: {
+        seriesId: morningVisits.body.data.series.id as string,
+        startTime: "10:00",
+        scheduledDate: new Date("2026-12-22T00:00:00.000Z"),
+      },
+    });
+    expect(extra?.carePlanId).toBe(morningId);
+
+    const other = await createClientFor(caregiver.id, { firstName: "Mike", lastName: "Hussey" });
+    const foreign = await request(app)
+      .post("/api/v1/care-plans")
+      .set(auth(token))
+      .send(planBody(other.id, "Other morning"));
+    expect(foreign.status).toBe(200);
+    const rejected = await request(app)
+      .post("/api/v1/visit-series")
+      .set(auth(token))
+      .send({
+        clientId: client.id,
+        caregiverId: caregiver.id,
+        dates: ["2026-12-14"],
+        timeSlots: [{ startTime: "12:00", endTime: "13:00" }],
+        carePlanId: foreign.body.data.id,
+      });
+    expect(rejected.status).toBe(422);
+    expect(rejected.body.errors.carePlanId).toBeDefined();
+
+    const missing = await request(app)
+      .post("/api/v1/appointments")
+      .set(auth(token))
+      .send(visitBody(client.id, caregiver.id, "2026-12-14", "12:00", "13:00"));
+    expect(missing.status).toBe(422);
+    expect(missing.body.errors.carePlanId).toBeDefined();
+
+    const chosen = await request(app)
+      .post("/api/v1/appointments")
+      .set(auth(token))
+      .send({
+        ...visitBody(client.id, caregiver.id, "2026-12-14", "12:00", "13:00"),
+        carePlanId: morningId,
+      });
+    expect(chosen.status).toBe(200);
+    const stored = await prisma.appointment.findUnique({ where: { id: chosen.body.data.id as string } });
+    expect(stored?.carePlanId).toBe(morningId);
+  });
 });

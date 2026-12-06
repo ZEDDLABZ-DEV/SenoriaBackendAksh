@@ -42,9 +42,14 @@ export async function getAppointment(
   return serialized;
 }
 
-async function checklistIsIncomplete(tx: Tx, clientId: string, date: string): Promise<boolean> {
+async function checklistIsIncomplete(
+  tx: Tx,
+  clientId: string,
+  date: string,
+  carePlanId: string | null,
+): Promise<boolean> {
   const plans = await tx.carePlan.findMany({
-    where: { clientId },
+    where: carePlanId ? { id: carePlanId } : { clientId },
     include: { tasks: true, medications: true, diet: true, hygiene: true },
   });
   const items = plans.flatMap((plan) => [
@@ -136,7 +141,7 @@ export async function completeDay(userId: string, appointmentId: string, date: s
       return;
     }
 
-    if (await checklistIsIncomplete(tx, appointment.clientId, date)) {
+    if (await checklistIsIncomplete(tx, appointment.clientId, date, appointment.carePlanId)) {
       throw validation("Complete every care plan item for this date before marking the visit complete", {
         date: ["Complete every care plan item for this date before marking the visit complete"],
       });

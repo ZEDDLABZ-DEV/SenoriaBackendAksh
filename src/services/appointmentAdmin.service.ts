@@ -17,6 +17,33 @@ import { assertSchedulable } from "./scheduleRules";
 
 type Tx = Prisma.TransactionClient;
 
+const CARE_PLAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function resolveCarePlanId(tx: Tx, clientId: string, carePlanId?: string): Promise<string | null> {
+  if (carePlanId !== undefined) {
+    if (!CARE_PLAN_ID.test(carePlanId)) {
+      throw validation("carePlanId is not valid", { carePlanId: ["carePlanId is not valid"] });
+    }
+    const plan = await tx.carePlan.findUnique({ where: { id: carePlanId }, select: { id: true, clientId: true } });
+    if (!plan || plan.clientId !== clientId) {
+      throw validation("Choose a care plan for this client", {
+        carePlanId: ["Choose a care plan for this client"],
+      });
+    }
+    return plan.id;
+  }
+  const plans = await tx.carePlan.findMany({
+    where: { clientId },
+    orderBy: { id: "asc" },
+    select: { id: true },
+    take: 2,
+  });
+  if (plans.length > 1) {
+    throw validation("Choose a care plan", { carePlanId: ["Choose a care plan"] });
+  }
+  return plans[0]?.id ?? null;
+}
+
 export function normalizeType(value: string): string {
   const type = value.trim() === "" ? "regular_visit" : value.trim();
   if (!(APPOINTMENT_TYPE_VALUES as readonly string[]).includes(type)) {
@@ -135,6 +162,7 @@ export async function createAppointment(input: {
   locationGateCode?: string;
   locationNavigation?: string;
   serviceIds?: string[];
+  carePlanId?: string;
   acknowledgeWarnings?: boolean;
 }) {
   await requireClientRow(input.clientId);
@@ -151,10 +179,7 @@ export async function createAppointment(input: {
       { acknowledgeWarnings: input.acknowledgeWarnings },
     );
     await ensureAssignment(tx, input.caregiverId, input.clientId);
-    const plan = await tx.carePlan.findFirst({
-      where: { clientId: input.clientId },
-      orderBy: { id: "asc" },
-    });
+    const carePlanId = await resolveCarePlanId(tx, input.clientId, input.carePlanId);
     const start = clockMinutes(input.startTime) ?? 0;
     const end = clockMinutes(input.endTime) ?? 0;
     await tx.appointment.create({
@@ -162,7 +187,7 @@ export async function createAppointment(input: {
         id,
         clientId: input.clientId,
         caregiverId: input.caregiverId,
-        carePlanId: plan?.id ?? null,
+        carePlanId,
         description: input.description ?? "",
         scheduledDate: parseIsoDate(input.scheduledDate),
         endDate: parseIsoDate(input.scheduledDate),
@@ -213,6 +238,7 @@ export async function updateAppointmentAdmin(
     locationNavigation?: string;
     appointmentStatus?: "scheduled" | "completed" | "cancelled";
     serviceIds?: string[];
+    carePlanId?: string;
     acknowledgeWarnings?: boolean;
   },
   today: string,
@@ -274,10 +300,18 @@ export async function updateAppointmentAdmin(
     if ("appointmentType" in present && value.appointmentType !== undefined) {
       data.appointmentType = normalizeType(value.appointmentType);
     }
+    const nextClientId = "clientId" in present && value.clientId ? value.clientId : current.clientId;
     if ("clientId" in present && value.clientId) {
       data.client = { connect: { id: value.clientId } };
-      const plan = await tx.carePlan.findFirst({ where: { clientId: value.clientId }, orderBy: { id: "asc" } });
-      data.carePlan = plan ? { connect: { id: plan.id } } : { disconnect: true };
+    }
+    if ("carePlanId" in present) {
+      const planId = await resolveCarePlanId(tx, nextClientId, value.carePlanId);
+      if (planId) {
+        data.carePlan = { connect: { id: planId } };
+      }
+    } else if ("clientId" in present && value.clientId) {
+      const planId = await resolveCarePlanId(tx, value.clientId);
+      data.carePlan = planId ? { connect: { id: planId } } : { disconnect: true };
     }
     if ("caregiverId" in present && value.caregiverId) {
       data.caregiver = { connect: { id: value.caregiverId } };

@@ -442,4 +442,55 @@ describe("admin API", () => {
       .send({ password: "short" });
     expect(shortPassword.status).toBe(422);
   });
+
+  it("updates a care plan and clears a date when that field is null", async () => {
+    const { token } = await adminToken();
+    const caregiver = await createUser({ email: "plan.care@example.com" });
+    const client = await createClientFor(caregiver.id);
+    const created = await request(app).post("/api/v1/care-plans").set(auth(token)).send({
+      clientId: client.id,
+      name: "Morning plan",
+      description: "Morning tasks",
+      goals: ["Walk"],
+      status: "active",
+      startDate: "2026-10-01",
+      endDate: "2026-12-01",
+    });
+    expect(created.status).toBe(200);
+    const carePlanId = created.body.data.id as string;
+
+    const cleared = await request(app).put(`/api/v1/care-plans/${carePlanId}`).set(auth(token)).send({
+      name: "Evening plan",
+      description: "Evening tasks",
+      goals: ["Supper"],
+      status: "inactive",
+      startDate: null,
+      endDate: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data).toMatchObject({
+      id: carePlanId,
+      name: "Evening plan",
+      description: "Evening tasks",
+      goals: ["Supper"],
+      status: "inactive",
+      startDate: null,
+      endDate: null,
+    });
+
+    const dated = await request(app)
+      .put(`/api/v1/care-plans/${carePlanId}`)
+      .set(auth(token))
+      .send({ startDate: "2026-11-02" });
+    expect(dated.status).toBe(200);
+    expect(dated.body.data.startDate).toBe("2026-11-02");
+    expect(dated.body.data.endDate).toBeNull();
+    expect(dated.body.data.name).toBe("Evening plan");
+
+    const blank = await request(app)
+      .put(`/api/v1/care-plans/${carePlanId}`)
+      .set(auth(token))
+      .send({ startDate: "" });
+    expect(blank.status).toBe(422);
+  });
 });

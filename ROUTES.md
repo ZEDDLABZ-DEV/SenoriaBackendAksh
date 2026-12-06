@@ -58,7 +58,7 @@ All of these require an access token whose account role is ADMIN.
 | POST | `/clients/{clientId}/service-requirements` | added |
 | PUT | `/clients/{clientId}/service-requirements/{requirementId}` | added |
 | DELETE | `/clients/{clientId}/service-requirements/{requirementId}` | added |
-| POST | `/care-plans` | added. One plan per client. |
+| POST | `/care-plans` | added. A client can have more than one plan. |
 | PUT | `/care-plans/{carePlanId}` | added |
 | DELETE | `/care-plans/{carePlanId}` | added |
 | POST | `/care-plans/{carePlanId}/tasks` | added |

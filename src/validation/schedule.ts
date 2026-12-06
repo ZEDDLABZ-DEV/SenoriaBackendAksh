@@ -2,7 +2,7 @@ import { z } from "zod";
 import { addDays, isIsoDate } from "../lib/dates";
 import { validation } from "../lib/errors";
 import { weekdayOf } from "../services/scheduleRules";
-import { serviceIdsSchema } from "./appointments";
+import { carePlanIdSchema, serviceIdsSchema } from "./appointments";
 import { clockSchema, isoDateSchema, parseWithSchema } from "./common";
 
 export const MAX_SCHEDULE_RANGE_DAYS = 31;
@@ -84,6 +84,7 @@ export const createSeriesSchema = z
     locationGateCode: z.string().optional(),
     locationNavigation: z.string().optional(),
     serviceIds: serviceIdsSchema.default([]),
+    carePlanId: carePlanIdSchema.optional(),
     acknowledgeWarnings: z.boolean().default(false),
     skipConflicts: z.boolean().default(false),
   })
