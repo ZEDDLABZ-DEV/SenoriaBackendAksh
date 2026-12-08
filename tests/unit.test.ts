@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  clockLabelFromSchedule,
+  clockLabelInTimeZone,
+  formatClockLabel,
+  isClientServiceRecordAvailable,
+  recordFilename,
+  serviceTypeLabel,
+} from "../src/domain/clientServiceRecord";
+import {
   adminNoteForOther,
   ClosedSetError,
   parseProficiency,
@@ -11,6 +19,38 @@ import { logIntegration } from "../src/integrations/log";
 import { redact } from "../src/lib/logger";
 import { formatDurationHours } from "../src/lib/dates";
 import { calendarDateInTimeZone, resolveTimeZone } from "../src/lib/timezone";
+
+describe("client service record", () => {
+  it("formats clock times, service type, filename, and availability", () => {
+    expect(formatClockLabel(0, 5)).toBe("12:05am");
+    expect(formatClockLabel(9, 0)).toBe("9:00am");
+    expect(formatClockLabel(12, 0)).toBe("12:00pm");
+    expect(formatClockLabel(13, 5)).toBe("1:05pm");
+    expect(clockLabelFromSchedule("09:00")).toBe("9:00am");
+    expect(clockLabelFromSchedule("")).toBe("");
+    expect(clockLabelInTimeZone(new Date("2026-10-19T16:05:00.000Z"), "America/Vancouver")).toBe("9:05am");
+    expect(clockLabelInTimeZone(new Date("2026-10-20T06:30:00.000Z"), "America/Vancouver")).toBe("11:30pm");
+    expect(serviceTypeLabel(["Wellness Check", "Companionship"], "personal_care")).toBe(
+      "Wellness Check, Companionship",
+    );
+    expect(serviceTypeLabel([], "regular_visit")).toBe("Regular Visit");
+    expect(serviceTypeLabel(["  "], "")).toBe("");
+    expect(recordFilename("O'Brien", "2026-10-19")).toBe("client-service-record-OBrien-2026-10-19.pdf");
+    expect(recordFilename("Van Dyke", "2026-10-19")).toBe("client-service-record-Van-Dyke-2026-10-19.pdf");
+    expect(recordFilename("   ", "2026-10-19")).toBe("client-service-record-client-2026-10-19.pdf");
+    const visit = { completed: true, dailyVisitStatus: "completed" };
+    expect(isClientServiceRecordAvailable("completed", [visit])).toBe(true);
+    expect(isClientServiceRecordAvailable("completed", [])).toBe(false);
+    expect(isClientServiceRecordAvailable("scheduled", [visit])).toBe(false);
+    expect(isClientServiceRecordAvailable("cancelled", [visit])).toBe(false);
+    expect(isClientServiceRecordAvailable("completed", [{ completed: true, dailyVisitStatus: "cancelled" }])).toBe(
+      false,
+    );
+    expect(isClientServiceRecordAvailable("completed", [{ completed: false, dailyVisitStatus: "Completed" }])).toBe(
+      true,
+    );
+  });
+});
 
 describe("closed sets", () => {
   it("accepts the decided severity and proficiency values", () => {

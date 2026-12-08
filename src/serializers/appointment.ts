@@ -1,3 +1,4 @@
+import { isClientServiceRecordAvailable } from "../domain/clientServiceRecord";
 import { nullableDate } from "../lib/dates";
 import { effectiveSchedule, presentVisit, type VisitRow } from "../domain/visit";
 import { serializeCarePlan } from "./carePlan";
@@ -59,6 +60,7 @@ export function serializeAppointment(
     duration: schedule.durationMinutes,
     appointmentType: appointment.appointmentType,
     appointmentStatus: appointment.appointmentStatus,
+    clientServiceRecordAvailable: isClientServiceRecordAvailable(appointment.appointmentStatus, visits),
     instructions: appointment.instructions,
     notes: appointment.notes,
     checkInTime: presentation.checkInTime,

@@ -1,5 +1,6 @@
 import cors from "cors";
 import express, { type Request } from "express";
+import { resolve } from "node:path";
 import { serve, setup } from "swagger-ui-express";
 import { config } from "./config";
 import { openApiDocument } from "./docs/openapi";
@@ -8,6 +9,7 @@ import { logInfo } from "./lib/logger";
 import { prisma } from "./lib/prisma";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { apiRouter } from "./routes/api";
+import { ensureCommunityUploadRoot, isS3MediaEnabled } from "./services/mediaStorage.service";
 
 export function createApp() {
   const app = express();
@@ -69,6 +71,18 @@ export function createApp() {
       res.status(200).json({ status: "ok", database: "up" });
     }),
   );
+
+  if (!isS3MediaEnabled()) {
+    ensureCommunityUploadRoot();
+    app.use(
+      "/media/community",
+      express.static(resolve(process.cwd(), config.mediaUploadDir, "community"), {
+        fallthrough: false,
+        index: false,
+        maxAge: config.nodeEnv === "production" ? "7d" : 0,
+      }),
+    );
+  }
 
   app.use("/api/v1", apiRouter);
   app.use(notFoundHandler);

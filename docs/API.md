@@ -80,6 +80,8 @@ Each appointment includes `appointmentStatus` and `status` (`active` or `inactiv
 
 One appointment object, same shape as a list element. Another caregiver's appointment, or an unknown id, is **404**.
 
+`clientServiceRecordAvailable` is true only when `appointmentStatus` is `completed` and a completed daily visit exists for that appointment. The PDF download is admin-only: `GET /appointments/{id}/client-service-record`.
+
 ## PUT /appointments/{id}
 
 Cancel only. Required body:

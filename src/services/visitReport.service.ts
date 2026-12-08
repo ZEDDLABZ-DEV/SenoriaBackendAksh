@@ -10,6 +10,7 @@ import {
   nullableDate,
   parseIsoDate,
 } from "../lib/dates";
+import { isCompletedVisitRecord } from "../domain/clientServiceRecord";
 import { effectiveSchedule } from "../domain/visit";
 import { now } from "../lib/clock";
 import { conflict, notFound, validation } from "../lib/errors";
@@ -85,6 +86,7 @@ export interface ReportDay {
   status: ReportDayStatus;
   canAdjustHours: boolean;
   canAdjustTimes: boolean;
+  clientServiceRecordAvailable: boolean;
   caregiver: ReportPerson;
   client: ReportPerson;
   carePlan: { id: string; name: string } | null;
@@ -510,6 +512,8 @@ export async function buildVisitReport(filters: ReportFilters, timeZone: string,
         status: classifyDay(appointment.appointmentStatus, visit, serviceDate, today),
         canAdjustHours: completedVisit,
         canAdjustTimes: completedVisit,
+        clientServiceRecordAvailable:
+          appointment.appointmentStatus === "completed" && visit != null && isCompletedVisitRecord(visit),
         caregiver: appointment.caregiver,
         client: appointment.client,
         carePlan: appointment.carePlan,

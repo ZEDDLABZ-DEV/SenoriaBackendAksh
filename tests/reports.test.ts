@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import zlib from "node:zlib";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { CLIENT_SERVICE_RECORD_UNAVAILABLE } from "../src/services/clientServiceRecord";
 import { prisma } from "../src/lib/prisma";
 import {
   PASSWORD,
@@ -149,6 +151,7 @@ describe("visit reports", () => {
       status: "completed",
       canAdjustHours: true,
       canAdjustTimes: true,
+      clientServiceRecordAvailable: false,
       scheduledStartTime: "09:00",
       scheduledEndTime: "10:30",
       scheduledHours: 1.5,
@@ -192,6 +195,7 @@ describe("visit reports", () => {
     expect(pending.body.data.data[0].status).toBe("pending");
     expect(pending.body.data.data[0].canAdjustHours).toBe(false);
     expect(pending.body.data.data[0].canAdjustTimes).toBe(false);
+    expect(pending.body.data.data[0].clientServiceRecordAvailable).toBe(false);
     expect(pending.body.data.summary.completedDays).toBe(1);
 
     const missed = await request(app)
@@ -683,5 +687,444 @@ describe("visit reports", () => {
     });
     expect(logs).toHaveLength(2);
     expect(logs.every((entry) => entry.actorUserId === admin.id)).toBe(true);
+  });
+});
+
+interface PdfOp {
+  size: number;
+  x: number;
+  y: number;
+  text: string;
+}
+
+function pdfStreams(buffer: Buffer): string {
+  const latin = buffer.toString("latin1");
+  const chunks: string[] = [];
+  const marker = /stream\r?\n/g;
+  let match: RegExpExecArray | null;
+  while ((match = marker.exec(latin))) {
+    const start = match.index + match[0].length;
+    const end = latin.indexOf("endstream", start);
+    if (end < 0) {
+      continue;
+    }
+    let raw = Buffer.from(latin.slice(start, end), "latin1");
+    raw = raw.subarray(0, raw.length - (raw.at(-1) === 10 ? 1 : 0));
+    if (raw.at(-1) === 13) {
+      raw = raw.subarray(0, raw.length - 1);
+    }
+    const dict = latin.slice(Math.max(0, match.index - 200), match.index);
+    if (dict.includes("FlateDecode")) {
+      try {
+        chunks.push(zlib.inflateSync(raw).toString("latin1"));
+      } catch {
+        continue;
+      }
+    } else if (raw.includes("BT") || raw.includes("Tj")) {
+      chunks.push(raw.toString("latin1"));
+    }
+  }
+  return chunks.join("\n");
+}
+
+function pdfOps(buffer: Buffer): PdfOp[] {
+  const ops: PdfOp[] = [];
+  for (const block of pdfStreams(buffer).split("BT").slice(1)) {
+    const body = block.split("ET")[0] ?? "";
+    const positioned = /1 0 0 1 ([0-9.]+) ([0-9.]+) Tm/.exec(body);
+    const font = /\/F\d+ ([0-9.]+) Tf/.exec(body);
+    if (!positioned || !font) {
+      continue;
+    }
+    const parts: string[] = [];
+    for (const hex of body.matchAll(/<([0-9A-Fa-f\s]+)>/g)) {
+      const digits = hex[1].replace(/\s+/g, "");
+      if (digits.length >= 2 && digits.length % 2 === 0) {
+        parts.push(Buffer.from(digits, "hex").toString("latin1"));
+      }
+    }
+    ops.push({
+      size: Number(font[1]),
+      x: Number(positioned[1]),
+      y: Number(positioned[2]),
+      text: parts.join(""),
+    });
+  }
+  return ops;
+}
+
+function pdfText(buffer: Buffer): string {
+  return pdfOps(buffer)
+    .map((op) => op.text)
+    .join("\n");
+}
+
+describe("client service record", () => {
+  const serviceDate = new Date("2026-10-19T00:00:00.000Z");
+
+  async function completeItem(
+    carePlanId: string,
+    itemType: string,
+    itemId: string,
+    caregiverId: string,
+    date = serviceDate,
+  ) {
+    await prisma.careItemCompletion.create({
+      data: {
+        id: randomUUID(),
+        carePlanId,
+        itemType,
+        itemId,
+        serviceDate: date,
+        completed: true,
+        caregiverId,
+      },
+    });
+  }
+
+  it("downloads one filled page for a completed visit and hides the button otherwise", async () => {
+    const { token } = await adminToken();
+    const caregiver = await createUser({
+      email: "caregiver@example.com",
+      firstName: "Alex",
+      lastName: "Rivera",
+    });
+    const client = await createClientFor(caregiver.id, { firstName: "Margaret", lastName: "O'Brien" });
+    const plan = await createPlan(client.id);
+    const shower = await prisma.careTask.create({
+      data: {
+        id: randomUUID(),
+        carePlanId: plan.id,
+        name: "  SHOWER   given ",
+        frequency: "",
+        description: "",
+        sortOrder: 1,
+      },
+    });
+    const foot = await prisma.careTask.create({
+      data: {
+        id: randomUUID(),
+        carePlanId: plan.id,
+        name: "Foot moisturizer",
+        frequency: "",
+        description: "",
+        sortOrder: 2,
+      },
+    });
+    const hair = await prisma.careTask.create({
+      data: {
+        id: randomUUID(),
+        carePlanId: plan.id,
+        name: "Hair brush",
+        frequency: "",
+        description: "",
+        sortOrder: 3,
+      },
+    });
+    await prisma.careTask.create({
+      data: {
+        id: randomUUID(),
+        carePlanId: plan.id,
+        name: "Grooming help",
+        frequency: "",
+        description: "",
+        sortOrder: 4,
+      },
+    });
+    const alphaName = `Alpha Support ${randomUUID().slice(0, 8)}`;
+    const betaName = `Beta Support ${randomUUID().slice(0, 8)}`;
+    const alpha = await prisma.careService.create({ data: { id: randomUUID(), name: alphaName } });
+    const beta = await prisma.careService.create({ data: { id: randomUUID(), name: betaName } });
+    const appointment = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: plan.id,
+      scheduledDate: "2026-10-19",
+      appointmentStatus: "completed",
+      appointmentType: "personal_care",
+      description: "Morning personal care",
+    });
+    await prisma.appointmentService.createMany({
+      data: [
+        { appointmentId: appointment.id, serviceId: beta.id },
+        { appointmentId: appointment.id, serviceId: alpha.id },
+      ],
+    });
+    const visit = await prisma.appointmentDailyVisit.create({
+      data: {
+        id: randomUUID(),
+        appointmentId: appointment.id,
+        serviceDate,
+        dailyVisitStatus: "completed",
+        completed: true,
+        active: false,
+        checkInAt: new Date("2026-10-19T16:05:00.000Z"),
+        checkOutAt: new Date("2026-10-19T20:00:00.000Z"),
+      },
+    });
+    await completeItem(plan.id, "task", shower.id, caregiver.id);
+    await completeItem(plan.id, "task", foot.id, caregiver.id);
+    await completeItem(plan.id, "task", hair.id, caregiver.id);
+    await completeItem(plan.id, "medication", plan.medications[0].id, caregiver.id);
+    await completeItem(plan.id, "diet", plan.diet[0].id, caregiver.id);
+
+    const scheduled = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: plan.id,
+      scheduledDate: "2026-10-19",
+      description: "Still scheduled",
+    });
+    await prisma.appointmentDailyVisit.create({
+      data: {
+        id: randomUUID(),
+        appointmentId: scheduled.id,
+        serviceDate,
+        dailyVisitStatus: "completed",
+        completed: true,
+        active: false,
+        checkInAt: new Date("2026-10-19T16:00:00.000Z"),
+        checkOutAt: new Date("2026-10-19T18:00:00.000Z"),
+      },
+    });
+    const cancelled = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: plan.id,
+      scheduledDate: "2026-10-19",
+      appointmentStatus: "cancelled",
+    });
+    const completedWithoutVisit = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      carePlanId: plan.id,
+      scheduledDate: "2026-10-19",
+      appointmentStatus: "completed",
+    });
+
+    const detail = await request(app).get(`/api/v1/appointments/${appointment.id}`).set(auth(token));
+    expect(detail.body.data.clientServiceRecordAvailable).toBe(true);
+    const caregiverSession = await login(app, caregiver.email);
+    const caregiverDetail = await request(app)
+      .get(`/api/v1/appointments/${appointment.id}`)
+      .set(auth(caregiverSession.body.data.accessToken as string));
+    expect(caregiverDetail.body.data.clientServiceRecordAvailable).toBe(true);
+    expect(
+      (await request(app).get(`/api/v1/appointments/${scheduled.id}`).set(auth(token))).body.data
+        .clientServiceRecordAvailable,
+    ).toBe(false);
+    expect(
+      (await request(app).get(`/api/v1/appointments/${cancelled.id}`).set(auth(token))).body.data
+        .clientServiceRecordAvailable,
+    ).toBe(false);
+    expect(
+      (await request(app).get(`/api/v1/appointments/${completedWithoutVisit.id}`).set(auth(token))).body.data
+        .clientServiceRecordAvailable,
+    ).toBe(false);
+
+    const report = await request(app)
+      .get("/api/v1/admin/reports/visits?period=daily&date=2026-10-19&status=all")
+      .set(auth(token));
+    const rows = report.body.data.data as Array<{ appointmentId: string; clientServiceRecordAvailable: boolean }>;
+    expect(rows.find((row) => row.appointmentId === appointment.id)?.clientServiceRecordAvailable).toBe(true);
+    expect(rows.find((row) => row.appointmentId === scheduled.id)?.clientServiceRecordAvailable).toBe(false);
+    expect(rows.find((row) => row.appointmentId === completedWithoutVisit.id)?.clientServiceRecordAvailable).toBe(
+      false,
+    );
+
+    const blocked = async (id: string) => {
+      const response = await request(app).get(`/api/v1/appointments/${id}/client-service-record`).set(auth(token));
+      expect(response.status).toBe(409);
+      expect(response.headers["content-type"]).toMatch(/application\/json/);
+      expect(response.body).toMatchObject({
+        message: CLIENT_SERVICE_RECORD_UNAVAILABLE,
+        code: "CONFLICT",
+      });
+    };
+    await blocked(scheduled.id);
+    await blocked(cancelled.id);
+    await blocked(completedWithoutVisit.id);
+
+    const missing = await request(app)
+      .get("/api/v1/appointments/00000000-0000-4000-8000-000000000099/client-service-record")
+      .set(auth(token));
+    expect(missing.status).toBe(404);
+    const invalid = await request(app).get("/api/v1/appointments/not-an-id/client-service-record").set(auth(token));
+    expect(invalid.status).toBe(404);
+    const anonymous = await request(app).get(`/api/v1/appointments/${appointment.id}/client-service-record`);
+    expect(anonymous.status).toBe(401);
+    const forbiddenPdf = await request(app)
+      .get(`/api/v1/appointments/${appointment.id}/client-service-record`)
+      .set(auth(caregiverSession.body.data.accessToken as string));
+    expect(forbiddenPdf.status).toBe(403);
+
+    const pdf = await request(app).get(`/api/v1/appointments/${appointment.id}/client-service-record`).set(auth(token));
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers["content-type"]).toMatch(/application\/pdf/);
+    expect(pdf.headers["content-disposition"]).toBe(
+      'attachment; filename="client-service-record-OBrien-2026-10-19.pdf"',
+    );
+    expect(pdf.body.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.body.toString("latin1").match(/\/Type \/Page(?!s)/g)).toHaveLength(1);
+
+    const text = pdfText(pdf.body);
+    expect(text).toContain("SENORIA SENIORS");
+    expect(text).toContain("Health & Living Inc.");
+    expect(text).not.toContain("Senior Health & Living Inc.");
+    expect(text).toContain("CLIENT SERVICE RECORD");
+    expect(text).toContain("Margaret O'Brien");
+    expect(text).toContain("Alex Rivera");
+    expect(text).toContain("2026-10-19");
+    expect(text).toContain("9:05am");
+    expect(text).toContain("1:00pm");
+    expect(text).toContain(`${alphaName}, ${betaName}`);
+    const assigned = [
+      "Mobility walk (Daily)",
+      "SHOWER given",
+      "Foot moisturizer",
+      "Hair brush",
+      "Grooming help",
+      "Lisinopril (10 mg, With breakfast)",
+      "Breakfast (Low sodium)",
+      "Morning wash (Daily)",
+    ];
+    const lines = text.split("\n");
+    const positions = assigned.map((label) => lines.findIndex((line) => line.includes(label)));
+    expect(positions.every((index) => index >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    for (const label of [
+      "Personal care",
+      "Shower given",
+      "Medication given / reminder provided",
+      "Assistance with other activities",
+      "Combing hair",
+      "Assistance with brushing teeth",
+      "Moisturizer applied to skin",
+      "Foot care / moisturizer applied to feet",
+    ]) {
+      expect(text).not.toContain(label);
+    }
+    expect(text).toContain("Please check each task that was completed during the visit.");
+    expect(text).toContain("Senoria Seniors | CDHCI Client Service Record | Confidential Client Record");
+    expect(text).not.toContain("Caregiver visit report");
+    expect(text).not.toContain("Hours used");
+
+    const title = pdfOps(pdf.body).find((op) => op.text === "SENORIA SENIORS");
+    expect(title).toMatchObject({ x: 221.985, y: 747, size: 18 });
+    const subtitle = pdfOps(pdf.body).find((op) => op.text === "Health & Living Inc.");
+    expect(subtitle).toMatchObject({ y: 724, size: 12 });
+    const checks = pdfOps(pdf.body).filter((op) => op.text === "4" && op.size === 12);
+    expect(checks).toHaveLength(5);
+
+    const corrected = await request(app)
+      .post(`/api/v1/admin/reports/visits/${visit.id}/times`)
+      .set(auth(token))
+      .send({
+        checkInAt: "2026-10-19T15:00:00.000Z",
+        completedAt: "2026-10-20T06:30:00.000Z",
+        reason: "Family confirmed the earlier start",
+      });
+    expect(corrected.status).toBe(200);
+    const next = await request(app).get(`/api/v1/appointments/${appointment.id}/client-service-record`).set(auth(token));
+    const nextText = pdfText(next.body);
+    expect(nextText).toContain("8:00am");
+    expect(nextText).toContain("11:30pm");
+    expect(nextText).toContain("2026-10-19");
+    expect(nextText).not.toContain("9:05am");
+    const auckland = await request(app)
+      .get(`/api/v1/appointments/${appointment.id}/client-service-record`)
+      .set(auth(token))
+      .set("X-Timezone", "Pacific/Auckland");
+    const aucklandText = pdfText(auckland.body);
+    expect(aucklandText).toContain("2026-10-20");
+    expect(aucklandText).toContain("7:30pm");
+  });
+
+  it("uses the scheduled clock and appointment type when the visit has no actual times or services", async () => {
+    const { token } = await adminToken();
+    const caregiver = await createUser({ email: "caregiver@example.com", firstName: "Alex", lastName: "Rivera" });
+    const client = await createClientFor(caregiver.id, { firstName: "Margaret", lastName: "Chen" });
+    const appointment = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      scheduledDate: "2026-10-19",
+      appointmentStatus: "completed",
+      appointmentType: "regular_visit",
+    });
+    await prisma.appointmentDailyVisit.create({
+      data: {
+        id: randomUUID(),
+        appointmentId: appointment.id,
+        serviceDate,
+        dailyVisitStatus: "completed",
+        completed: true,
+        active: false,
+      },
+    });
+
+    const pdf = await request(app).get(`/api/v1/appointments/${appointment.id}/client-service-record`).set(auth(token));
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers["content-disposition"]).toBe('attachment; filename="client-service-record-Chen-2026-10-19.pdf"');
+    const text = pdfText(pdf.body);
+    expect(text).toContain("9:00am");
+    expect(text).toContain("10:30am");
+    expect(text).toContain("Regular Visit");
+    expect(text).toContain("2026-10-19");
+    expect(pdfOps(pdf.body).filter((op) => op.text === "4" && op.size === 12)).toHaveLength(0);
+  });
+
+  it("uses the latest completed day when the appointment spans more than one day", async () => {
+    const { token } = await adminToken();
+    const caregiver = await createUser({ email: "caregiver@example.com", firstName: "Alex", lastName: "Rivera" });
+    const client = await createClientFor(caregiver.id, { firstName: "Margaret", lastName: "Chen" });
+    const span = await createAppointment({
+      clientId: client.id,
+      caregiverId: caregiver.id,
+      scheduledDate: "2026-10-18",
+      endDate: "2026-10-19",
+      appointmentStatus: "completed",
+      appointmentType: "companionship",
+    });
+    await prisma.appointmentDailyVisit.createMany({
+      data: [
+        {
+          id: randomUUID(),
+          appointmentId: span.id,
+          serviceDate: new Date("2026-10-18T00:00:00.000Z"),
+          dailyVisitStatus: "completed",
+          completed: true,
+          active: false,
+          checkInAt: new Date("2026-10-18T16:00:00.000Z"),
+          checkOutAt: new Date("2026-10-18T17:00:00.000Z"),
+        },
+        {
+          id: randomUUID(),
+          appointmentId: span.id,
+          serviceDate,
+          dailyVisitStatus: "completed",
+          completed: true,
+          active: false,
+          checkInAt: new Date("2026-10-19T17:30:00.000Z"),
+          checkOutAt: new Date("2026-10-19T21:00:00.000Z"),
+        },
+      ],
+    });
+
+    const report = await request(app)
+      .get("/api/v1/admin/reports/visits?period=custom&from=2026-10-18&to=2026-10-19&status=all")
+      .set(auth(token));
+    const spanRows = report.body.data.data.filter((row: { appointmentId: string }) => row.appointmentId === span.id);
+    expect(spanRows).toHaveLength(2);
+    expect(spanRows.every((row: { clientServiceRecordAvailable: boolean }) => row.clientServiceRecordAvailable)).toBe(
+      true,
+    );
+
+    const pdf = await request(app).get(`/api/v1/appointments/${span.id}/client-service-record`).set(auth(token));
+    expect(pdf.headers["content-disposition"]).toBe('attachment; filename="client-service-record-Chen-2026-10-19.pdf"');
+    const text = pdfText(pdf.body);
+    expect(text).toContain("10:30am");
+    expect(text).toContain("2:00pm");
+    expect(text).toContain("Companionship");
+    expect(text).not.toContain("9:00am");
   });
 });

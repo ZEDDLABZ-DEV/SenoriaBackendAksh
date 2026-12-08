@@ -853,3 +853,32 @@ model MicrosoftCalendarConnection {
 
   @@map("microsoft_calendar_connections")
 }
+
+model CommunityPost {
+  id          String    @id @db.Uuid
+  title       String
+  description String    @default("")
+  eventDate   DateTime? @map("event_date") @db.Date
+  published   Boolean   @default(false)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  photos CommunityPostPhoto[]
+
+  @@index([published, eventDate])
+  @@index([createdAt])
+  @@map("community_posts")
+}
+
+model CommunityPostPhoto {
+  id        String   @id @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  url       String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, sortOrder])
+  @@map("community_post_photos")
+}

@@ -55,6 +55,10 @@ import { createMeetingSchema, updateMeetingSchema } from "../validation/meetings
 import { hourAdjustmentSchema, timeAdjustmentSchema } from "../validation/reports";
 import { availabilitySchema, createSeriesSchema, timeOffSchema, updateSeriesSchema } from "../validation/schedule";
 import { serviceNameSchema } from "../validation/services";
+import {
+  communityPostUpdateSchema,
+  communityPostWriteSchema,
+} from "../validation/communityPosts";
 
 const API_PREFIX = "/api/v1";
 
@@ -203,6 +207,20 @@ const requestBodies: Record<string, BodyDoc> = {
   "PUT /caregiver-positions/:id": { zod: positionSchema },
   "POST /services": { zod: serviceNameSchema },
   "PUT /services/:id": { zod: serviceNameSchema },
+  "POST /community-posts": { zod: communityPostWriteSchema },
+  "PUT /community-posts/:id": { zod: communityPostUpdateSchema },
+  "POST /community-posts/uploads": {
+    schema: {
+      type: "object",
+      properties: {
+        photos: {
+          type: "array",
+          items: { type: "string", format: "binary" },
+        },
+      },
+    },
+    description: "Multipart form-data. Field name is photos. JPEG, PNG, or WebP. Max 10 files, 5MB each.",
+  },
   "POST /admin/reports/visits/:dailyVisitId/hours": { zod: hourAdjustmentSchema },
   "POST /admin/reports/visits/:dailyVisitId/times": { zod: timeAdjustmentSchema },
   "POST /webhooks/meta/leads": {
@@ -296,6 +314,11 @@ const queryDocs: Record<string, QueryDoc[]> = {
     { name: "clientId", schema: uuidSchema },
     { name: "status", schema: { type: "string", enum: ["scheduled", "completed", "cancelled"] } },
   ],
+  "GET /community-posts": [
+    ...pageQuery,
+    { name: "published", schema: { type: "string", enum: ["true", "false"] } },
+  ],
+  "GET /public/community-posts": [...pageQuery],
   "GET /clients/caregiver/:caregiverId": [
     { name: "page", required: true, schema: { type: "integer", minimum: 1 } },
     { name: "pageSize", required: true, schema: { type: "integer", minimum: 1, maximum: 100 } },
@@ -376,6 +399,7 @@ const summaries: Record<string, string> = {
   "POST /notifications/read-all": "Mark every notification read",
   "POST /notifications/:id/read": "Mark one notification read",
   "GET /admin/reports/visits/export.pdf": "Download the visit report as a PDF",
+  "GET /appointments/:appointmentId/client-service-record": "Download the client service record PDF",
   "POST /admin/reports/visits/:dailyVisitId/hours": "Correct recorded visit hours",
   "POST /users/sales/:id/sessions/revoke": "Revoke a salesperson's sessions",
 };
@@ -428,6 +452,8 @@ function tagFor(fullPath: string): string {
     users: "Users",
     "caregiver-positions": "Caregivers",
     services: "Services",
+    "community-posts": "Community posts",
+    public: "Public",
   };
   return labels[segment] ?? segment;
 }
@@ -519,7 +545,7 @@ function operationFor(route: ApiRoute): Record<string, unknown> {
 
   const successStatus = createdRoutes.has(key) ? "201" : "200";
   const responses: Record<string, unknown> = {};
-  if (key === "GET /admin/reports/visits/export.pdf") {
+  if (key === "GET /admin/reports/visits/export.pdf" || key === "GET /appointments/:appointmentId/client-service-record") {
     responses["200"] = {
       description: "PDF file",
       content: { "application/pdf": { schema: { type: "string", format: "binary" } } },

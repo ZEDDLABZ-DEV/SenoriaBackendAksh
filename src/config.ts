@@ -22,6 +22,21 @@ const KNOWN_EXAMPLE_SECRETS = new Set([
   "test-refresh-pepper-must-be-32-characters",
 ]);
 
+const publicBaseRaw = (process.env.PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
+const mediaUploadDirRaw = (process.env.MEDIA_UPLOAD_DIR ?? "uploads").trim() || "uploads";
+
+const s3Bucket = (process.env.S3_BUCKET ?? "").trim();
+const s3Region = (process.env.AWS_REGION ?? process.env.S3_REGION ?? "").trim();
+const s3AccessKeyId = (process.env.AWS_ACCESS_KEY_ID ?? "").trim();
+const s3SecretAccessKey = (process.env.AWS_SECRET_ACCESS_KEY ?? "").trim();
+const s3PublicBaseUrl = (process.env.S3_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
+const s3KeyPrefix = (process.env.S3_KEY_PREFIX ?? "community").trim() || "community";
+const s3Configured =
+  s3Bucket.length > 0 &&
+  s3Region.length > 0 &&
+  s3AccessKeyId.length > 0 &&
+  s3SecretAccessKey.length > 0;
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   nodeEnv: process.env.NODE_ENV ?? "development",
@@ -32,6 +47,19 @@ export const config = {
     .split(",")
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0),
+  /** Absolute API origin used when building local media URLs. Empty falls back to request host. */
+  publicBaseUrl: publicBaseRaw,
+  mediaUploadDir: mediaUploadDirRaw,
+  s3: {
+    enabled: s3Configured,
+    bucket: s3Bucket,
+    region: s3Region,
+    accessKeyId: s3AccessKeyId,
+    secretAccessKey: s3SecretAccessKey,
+    /** Optional CloudFront or custom CDN origin. No trailing slash. */
+    publicBaseUrl: s3PublicBaseUrl,
+    keyPrefix: s3KeyPrefix,
+  },
 };
 
 if (config.nodeEnv === "production") {

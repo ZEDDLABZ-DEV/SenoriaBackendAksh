@@ -35,7 +35,7 @@ Base path: `/api/v1`. JSON is camelCase. Success bodies use `{ success, message,
 | POST | `/auth/refresh` | public | Already present. Returns a new access token and `expiresIn: 3600`. Omits `refreshToken`. The refresh token is not rotated. |
 | POST | `/auth/logout` | CAREGIVER, ADMIN, or SALES | Already present. Revokes that account's refresh tokens. |
 | GET | `/clients/{id}` | CAREGIVER (assigned) or ADMIN | Already present. Caregiver fields kept. Adds `serviceRequirements`. |
-| GET | `/appointments/{id}` | CAREGIVER (owner) or ADMIN | Already present. Caregiver fields kept. Adds `tasks` from the client's care plan. `status` remains the record status. |
+| GET | `/appointments/{id}` | CAREGIVER (owner) or ADMIN | Already present. Caregiver fields kept. Adds `tasks` from the client's care plan. `status` remains the record status. `clientServiceRecordAvailable` is true only when `appointmentStatus` is `completed` and that appointment has a completed daily visit. |
 | PUT | `/appointments/{id}` | CAREGIVER or ADMIN | Already present. Caregiver body `{ appointmentStatus: "cancelled" }` changes status only. Admin body is a merge and can set schedule, caregiver, type, notes, location, status, and `serviceIds`. |
 
 `POST /admin/auth/login` was already present. It stays an ADMIN-only alias. A caregiver token still receives 403 and no tokens.
@@ -74,6 +74,7 @@ All of these require an access token whose account role is ADMIN.
 | PUT | `/care-plans/{carePlanId}/hygiene/{hygieneId}` | added |
 | DELETE | `/care-plans/{carePlanId}/hygiene/{hygieneId}` | added |
 | GET | `/appointments` | added |
+| GET | `/appointments/{appointmentId}/client-service-record` | added. One-page Client Service Record PDF. `200` `application/pdf` with `Content-Disposition: attachment` and filename `client-service-record-{client-last-name}-{YYYY-MM-DD}.pdf`. `404` when the appointment does not exist. `409` when the appointment is not completed or it has no completed visit report. Clock times and the signature date use `X-Timezone` (default `America/Vancouver`). When more than one day is completed, the file uses the latest service date. A later time correction is included on the next download. |
 | POST | `/appointments` | added |
 | GET | `/appointments/types` | added |
 | DELETE | `/appointments/{id}` | added |
@@ -104,7 +105,7 @@ All of these require an access token whose account role is ADMIN.
 | POST | `/services` | added |
 | PUT | `/services/{id}` | added. Appointments keep the renamed service. |
 | DELETE | `/services/{id}` | added. Refused while an appointment uses it. |
-| GET | `/admin/reports/visits` | added. Visit report. Query: `period` (`daily`, `weekly`, `monthly`, `custom`), `date`, `from`, `to`, `caregiverId`, `clientId`, `status` (`completed`, `pending`, `missed`, `cancelled`, `all`), `page`, `pageSize`. |
+| GET | `/admin/reports/visits` | added. Visit report. Query: `period` (`daily`, `weekly`, `monthly`, `custom`), `date`, `from`, `to`, `caregiverId`, `clientId`, `status` (`completed`, `pending`, `missed`, `cancelled`, `all`), `page`, `pageSize`. Each row includes `clientServiceRecordAvailable`, true only when that day is a completed visit of a completed appointment. |
 | GET | `/admin/reports/visits/export.pdf` | added. Same filters as the visit report. Returns `application/pdf`. |
 | POST | `/admin/reports/visits/{dailyVisitId}/hours` | added. Appends an admin hour correction for one completed day. Body: `adjustedHours`, `reason`. Does not change check-in or completion times. |
 | POST | `/admin/reports/visits/{dailyVisitId}/times` | added. Corrects one completed day's scheduled window, check-in, and completion time. Body: `reason`, plus `scheduledStartTime` and `scheduledEndTime` together (`HH:mm`), and/or `checkInAt` and `completedAt` (ISO timestamps, either may be sent alone). Writes the day on the visit, so the caregiver appointment, admin appointment, and schedule show the new times. Other days of a multi-day visit keep their own window. An existing hour correction still wins for `hoursUsed`. |

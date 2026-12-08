@@ -88,7 +88,26 @@ import {
   updateServiceRequirement,
 } from "../services/clientWrite.service";
 import { createService, deleteService, listServices, updateService } from "../services/careService.service";
+import {
+  createCommunityPost,
+  deleteCommunityPost,
+  getCommunityPostAdmin,
+  getPublishedCommunityPost,
+  listCommunityPostsAdmin,
+  listPublishedCommunityPosts,
+  updateCommunityPost,
+  uploadCommunityPhotos,
+} from "../services/communityPosts.service";
+import {
+  communityPhotosUpload,
+  handleCommunityUploadErrors,
+} from "../middleware/communityUpload";
 import { dashboardStats } from "../services/dashboard.service";
+import {
+  parseCommunityPostListQuery,
+  parseCommunityPostUpdate,
+  parseCommunityPostWrite,
+} from "../validation/communityPosts";
 import { createCall, getCall, listCalls } from "../services/calls.service";
 import {
   createMeeting,
@@ -184,6 +203,7 @@ import {
 import { parsePageQuery } from "../validation/common";
 import { parseHourAdjustment, parseReportFilters, parseTimeAdjustment } from "../validation/reports";
 import { parseServiceName } from "../validation/services";
+import { clientServiceRecordPdf } from "../services/clientServiceRecord";
 import { adjustVisitHours, adjustVisitTimes, visitReport } from "../services/visitReport.service";
 import { visitReportPdf } from "../services/visitReportPdf";
 import {
@@ -730,6 +750,19 @@ apiRouter.post(
     const body = parseCreateAppointment(req.body);
     const data = await createAppointment(body);
     sendData(res, data, "Appointment created");
+  }),
+);
+
+apiRouter.get(
+  "/appointments/:appointmentId/client-service-record",
+  admin,
+  asyncHandler(async (req, res) => {
+    const context = getRequestContext(req);
+    const pdf = await clientServiceRecordPdf(req.params.appointmentId, context.timeZone, context.today);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${pdf.filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(pdf.buffer);
   }),
 );
 
@@ -1546,6 +1579,90 @@ apiRouter.delete(
   asyncHandler(async (req, res) => {
     await deletePosition(req.params.id);
     sendData(res, null, "Position deleted");
+  }),
+);
+
+apiRouter.get(
+  "/public/community-posts",
+  asyncHandler(async (req, res) => {
+    const query = parsePageQuery(req.query as Record<string, unknown>, 20);
+    const data = await listPublishedCommunityPosts(query, req);
+    sendData(res, data, "ok");
+  }),
+);
+
+apiRouter.get(
+  "/public/community-posts/:id",
+  asyncHandler(async (req, res) => {
+    const data = await getPublishedCommunityPost(req.params.id, req);
+    sendData(res, data, "ok");
+  }),
+);
+
+apiRouter.get(
+  "/community-posts",
+  admin,
+  asyncHandler(async (req, res) => {
+    const query = parseCommunityPostListQuery(req.query as Record<string, unknown>);
+    const data = await listCommunityPostsAdmin(query, req);
+    sendData(res, data, "ok");
+  }),
+);
+
+apiRouter.post(
+  "/community-posts/uploads",
+  admin,
+  (req, res, next) => {
+    communityPhotosUpload(req, res, (error) => {
+      if (error) {
+        handleCommunityUploadErrors(error, req, res, next);
+        return;
+      }
+      next();
+    });
+  },
+  asyncHandler(async (req, res) => {
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+    const data = await uploadCommunityPhotos(files, req);
+    sendData(res, data, "Photos uploaded");
+  }),
+);
+
+apiRouter.post(
+  "/community-posts",
+  admin,
+  asyncHandler(async (req, res) => {
+    const body = parseCommunityPostWrite(req.body);
+    const data = await createCommunityPost(body, req);
+    sendData(res, data, "Community post created");
+  }),
+);
+
+apiRouter.get(
+  "/community-posts/:id",
+  admin,
+  asyncHandler(async (req, res) => {
+    const data = await getCommunityPostAdmin(req.params.id, req);
+    sendData(res, data, "ok");
+  }),
+);
+
+apiRouter.put(
+  "/community-posts/:id",
+  admin,
+  asyncHandler(async (req, res) => {
+    const body = parseCommunityPostUpdate(req.body);
+    const data = await updateCommunityPost(req.params.id, body, req);
+    sendData(res, data, "Community post updated");
+  }),
+);
+
+apiRouter.delete(
+  "/community-posts/:id",
+  admin,
+  asyncHandler(async (req, res) => {
+    await deleteCommunityPost(req.params.id);
+    sendData(res, null, "Community post deleted");
   }),
 );
 
